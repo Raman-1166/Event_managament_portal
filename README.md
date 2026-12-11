@@ -1,5 +1,387 @@
-# Event Ticket Booking System
+# Event Ticket Booking System (EventPass)
 
-A full-stack Event Ticket Booking System built with strict TDD (Red-Green-Refactor), Node.js, Express, TypeScript, Prisma (SQLite), React, Tailwind CSS, and Vitest.
+A full-stack **Event Ticket Booking System** built using strict **Test-Driven Development (Red-Green-Refactor)**. It provides JWT-authenticated event discovery, multi-criteria search, transactional ticket booking and cancellation with concurrency protection, and an admin event management dashboard.
 
-> **Status**: Phase 1 scaffold initialized. Full documentation will be completed in Phase 9.
+---
+
+## Core Business Guarantees
+
+- **Role Separation**: Public registration (`POST /api/auth/register`) always assigns `USER`. Admin accounts are provisioned via the idempotent seed script (`npm run seed`) using `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+- **Unique Event Codes**: Creating or updating an event to a code already used by another event returns `409 CONFLICT`; updating an event while keeping its own code succeeds.
+- **Event Deletion Policy**: Deleting an event that already has bookings returns `409 CONFLICT` (`"Cannot delete an event that has existing bookings"`). This preserves booking records and historical `totalPrice` snapshots instead of silently cancelling or removing user reservations.
+- **Transactional Atomicity**: Booking (`POST /api/events/:id/book`) and cancellation (`POST /api/bookings/:id/cancel`) execute inside database transactions with conditional updates (`seatsAvailable >= tickets` and `dateTime > now` for booking; `status === 'CONFIRMED'` for cancellation) and SQLite retry handling so parallel requests cannot oversell or double-restore seats.
+- **Price Snapshots**: `Booking.totalPrice` stores `ticketPrice * tickets` at booking time, ensuring later event price updates do not alter existing bookings.
+- **Deterministic Time (`Clock` Injection)**: Time-dependent checks (upcoming listings, booking past events, cancelling started events) accept an injected `Clock` (`now()`) rather than relying on global timer mocking.
+- **Minor Currency Units**: `Event.ticketPrice` and `Booking.totalPrice` are stored as integer minor units (e.g. cents/paise).
+
+---
+
+## Tech Stack
+
+### Backend (`/backend`)
+
+- **Runtime & Framework**: Node.js, TypeScript, Express
+- **ORM & Database**: Prisma ORM (`@prisma/client`), SQLite file DB (`dev.db` / `test.db`) with PostgreSQL-compatible column types
+- **Auth & Validation**: `jsonwebtoken` (JWT), `bcrypt`, `zod`
+- **API Docs**: OpenAPI 3.0.3 JSON (`/api/openapi.json`) + Swagger UI (`/api/docs`)
+- **Testing & Coverage**: Vitest, Supertest, `@vitest/coverage-v8`
+- **Tooling**: ESLint, Prettier, `tsx`
+
+### Frontend (`/frontend`)
+
+- **Framework & Styling**: React 19, TypeScript, Vite, Tailwind CSS v4
+- **Routing & HTTP**: React Router v7, Axios (JWT request interceptor + `401` auto-logout response interceptor), Lucide Icons
+- **Testing**: Vitest, React Testing Library, `@testing-library/user-event`, `jsdom`
+
+---
+
+## Architecture & Monorepo Layout
+
+The backend follows a clean layered architecture with dependency injection so services are unit-testable with mocked repositories and clocks:
+
+```text
+HTTP Request
+   │
+   ▼
+routes/         Express routers, JWT authenticate & requireRole('ADMIN') middleware
+   │
+   ▼
+controllers/    Zod input validation & HTTP status mapping
+   │
+   ▼
+services/       Business rules, Clock injection, repository interfaces
+   │
+   ▼
+repositories/   Prisma ORM queries & atomic $transaction operations
+   │
+   ▼
+SQLite (Prisma) Persistent file DB (Postgres-compatible schema)
+```
+
+Central error-handling middleware (`src/middleware/errorHandler.ts`) catches typed domain errors (`ValidationError` `400`, `UnauthorizedError` `401`, `ForbiddenError` `403`, `NotFoundError` `404`, `ConflictError` `409`), Zod errors, and malformed JSON bodies, returning a consistent JSON shape:
+
+```json
+{
+  "error": {
+    "code": "CONFLICT",
+    "message": "Event code \"JAZZ-2027\" is already in use"
+  }
+}
+```
+
+### Repository Structure
+
+```text
+event-ticket-booking-system/
+├── backend/
+│   ├── prisma/
+│   │   ├── migrations/
+│   │   ├── schema.prisma
+│   │   └── seed.ts
+│   ├── src/
+│   │   ├── config/
+│   │   ├── controllers/
+│   │   ├── docs/
+│   │   ├── errors/
+│   │   ├── middleware/
+│   │   ├── repositories/
+│   │   ├── routes/
+│   │   ├── services/
+│   │   ├── types/
+│   │   ├── utils/
+│   │   ├── validation/
+│   │   ├── app.ts
+│   │   └── server.ts
+│   ├── tests/
+│   │   ├── helpers/
+│   │   ├── integration/
+│   │   └── unit/
+│   ├── .env.example
+│   └── .env.test
+├── frontend/
+│   ├── src/
+│   │   ├── api/
+│   │   ├── components/
+│   │   ├── context/
+│   │   ├── pages/
+│   │   ├── test/
+│   │   ├── types/
+│   │   └── utils/
+│   └── .env.example
+├── docs/
+│   └── screenshots/
+├── prompts/
+│   └── README.md
+└── README.md
+```
+
+---
+
+## Environment Variables
+
+### Backend (`backend/.env` — see `backend/.env.example`)
+
+| Variable         | Description                                                 | Example                          |
+| ---------------- | ----------------------------------------------------------- | -------------------------------- |
+| `DATABASE_URL`   | Prisma SQLite file URL (relative to `prisma/schema.prisma`) | `"file:./dev.db"`                |
+| `PORT`           | Express HTTP server port                                    | `4000`                           |
+| `JWT_SECRET`     | Secret key used to sign and verify JWTs                     | `"replace-with-a-strong-secret"` |
+| `JWT_EXPIRES_IN` | JWT expiration duration                                     | `"1d"`                           |
+| `ADMIN_EMAIL`    | Admin email created/updated by `npm run seed`               | `"admin@example.com"`            |
+| `ADMIN_PASSWORD` | Admin password hashed by `npm run seed`                     | `"AdminPassword123!"`            |
+| `ADMIN_NAME`     | Optional display name for seeded admin                      | `"System Admin"`                 |
+| `CORS_ORIGIN`    | Allowed frontend origin for CORS                            | `"http://localhost:5173"`        |
+
+### Frontend (`frontend/.env` — see `frontend/.env.example`)
+
+| Variable       | Description                       | Example                     |
+| -------------- | --------------------------------- | --------------------------- |
+| `VITE_API_URL` | Base URL for backend API requests | `http://localhost:4000/api` |
+
+---
+
+## Local Setup
+
+### 1. Backend Setup
+
+```bash
+cd backend
+npm install
+cp .env.example .env
+npx prisma generate
+npx prisma migrate dev
+npm run seed
+npm run dev
+```
+
+_(On Windows PowerShell, use `Copy-Item .env.example .env` instead of `cp`.)_
+
+Once running, the backend listens on `http://localhost:4000`:
+
+- Health check: `GET http://localhost:4000/api/health`
+- Swagger UI: `http://localhost:4000/api/docs`
+- OpenAPI JSON: `http://localhost:4000/api/openapi.json`
+
+### 2. Frontend Setup
+
+Open a second terminal:
+
+```bash
+cd frontend
+npm install
+cp .env.example .env
+npm run dev
+```
+
+The frontend dev server runs on `http://localhost:5173`.
+
+---
+
+## How to Create the Admin
+
+Public sign-up (`POST /api/auth/register` and the `/register` page) always creates a `USER` account and ignores any `role` field in the payload.
+
+To create (or update) the admin user and populate 5 sample events across all categories (`concert`, `conference`, `sports`, `theatre`):
+
+1. Configure `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and optionally `ADMIN_NAME` in `backend/.env`.
+2. Run:
+
+```bash
+cd backend
+npm run seed
+```
+
+The seed script is idempotent—running it again updates the admin credentials and preserves existing sample events without duplicating rows.
+
+---
+
+## API Reference (Base Path: `/api`)
+
+| Method   | Endpoint                    | Auth / Role   | Request Body / Query Params                                              | Success Response                   |
+| -------- | --------------------------- | ------------- | ------------------------------------------------------------------------ | ---------------------------------- |
+| `GET`    | `/api/health`               | Public        | —                                                                        | `200 { "status": "ok" }`           |
+| `GET`    | `/api/openapi.json`         | Public        | —                                                                        | `200` OpenAPI 3.0.3 JSON           |
+| `GET`    | `/api/docs`                 | Public        | —                                                                        | `200` Swagger UI HTML              |
+| `POST`   | `/api/auth/register`        | Public        | `{ name, email, password }`                                              | `201 { token, user }`              |
+| `POST`   | `/api/auth/login`           | Public        | `{ email, password }`                                                    | `200 { token, user }`              |
+| `GET`    | `/api/events`               | JWT           | —                                                                        | `200 Event[]` (upcoming only, asc) |
+| `GET`    | `/api/events/search`        | JWT           | `?name&venue&category&dateFrom&dateTo&minPrice&maxPrice`                 | `200 Event[]` (sorted asc)         |
+| `POST`   | `/api/events`               | JWT + `ADMIN` | `{ code, name, venue, category, dateTime, ticketPrice, seatsAvailable }` | `201 Event`                        |
+| `PUT`    | `/api/events/:id`           | JWT + `ADMIN` | Partial or full event fields                                             | `200 Event`                        |
+| `DELETE` | `/api/events/:id`           | JWT + `ADMIN` | —                                                                        | `204` (`409` if bookings exist)    |
+| `POST`   | `/api/events/:id/add-seats` | JWT + `ADMIN` | `{ seats }` (integer `>= 1`)                                             | `200 Event`                        |
+| `POST`   | `/api/events/:id/book`      | JWT           | `{ tickets }` (integer `>= 1`)                                           | `201 Booking`                      |
+| `GET`    | `/api/bookings/me`          | JWT           | —                                                                        | `200 BookingWithEvent[]`           |
+| `POST`   | `/api/bookings/:id/cancel`  | JWT (owner)   | —                                                                        | `200 BookingWithEvent`             |
+
+---
+
+## Test & Quality Commands
+
+### Backend (`/backend`)
+
+```bash
+npm test              # Run all unit & integration tests (isolated SQLite test.db)
+npm run test:coverage # Run tests with @vitest/coverage-v8 report
+npm run typecheck     # TypeScript check across src, tests, and prisma seed
+npm run lint          # ESLint check
+npm run format:check  # Prettier formatting check
+npm run build         # Compile production build to dist/
+```
+
+### Frontend (`/frontend`)
+
+```bash
+npm test              # Run Vitest + React Testing Library tests
+npm run test:coverage # Run frontend tests with coverage report
+npm run typecheck     # TypeScript check across app and test files
+npm run lint          # ESLint check
+npm run format:check  # Prettier formatting check
+npm run build         # Production Vite bundle build
+```
+
+---
+
+## Test Report
+
+### Backend Test & Coverage Output (`cd backend && npm run test:coverage`)
+
+```text
+> event-ticket-booking-backend@1.0.0 test:coverage
+> vitest run --coverage
+
+
+ RUN  v5.1.2 C:/Users/Raman Chourasiya/.gemini/antigravity/scratch/event-ticket-booking-system/backend
+      Coverage enabled with v8
+
+Environment variables loaded from .env
+Prisma schema loaded from prisma\schema.prisma
+Datasource "db": SQLite database "test.db" at "file:./test.db"
+
+1 migration found in prisma/migrations
+
+
+No pending migrations to apply.
+ ✓ tests/integration/bookingAndSeats.test.ts (10 tests) 2556ms
+   ✓ Booking & Add-Seats API (/api/events/:id/book & /add-seats) (10)
+     ✓ POST /api/events/:id/book (6)
+       ✓ returns 404 when event does not exist 313ms
+       ✓ prevents overselling when parallel booking requests race for the last seats 569ms
+ ✓ tests/integration/auth.test.ts (8 tests) 880ms
+ ✓ tests/integration/eventsCrud.test.ts (11 tests) 1103ms
+ ✓ tests/integration/bookingsMeAndCancel.test.ts (9 tests) 1562ms
+ ✓ tests/integration/eventsSearch.test.ts (8 tests) 886ms
+ ✓ tests/integration/seed.test.ts (3 tests) 443ms
+ ✓ tests/integration/hardening.test.ts (5 tests) 232ms
+ ✓ tests/unit/authMiddleware.test.ts (8 tests) 61ms
+ ✓ tests/unit/utilsAndErrors.test.ts (4 tests) 33ms
+ ✓ tests/unit/authService.test.ts (5 tests) 20ms
+ ✓ tests/unit/eventService.test.ts (13 tests) 12ms
+ ✓ tests/unit/bookingService.test.ts (6 tests) 8ms
+
+ Test Files  12 passed (12)
+      Tests  90 passed (90)
+   Start at  17:26:45
+   Duration  27.17s (import 46%, tests 46%, transform 4%, worker 4%, setup 1%)
+
+ % Coverage report from v8
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s
+-------------------|---------|----------|---------|---------|-------------------
+All files          |   98.28 |    91.77 |   99.03 |   98.27 |
+ src               |     100 |      100 |     100 |     100 |
+  app.ts           |     100 |      100 |     100 |     100 |
+ src/config        |     100 |       50 |     100 |     100 |
+  env.ts           |     100 |       50 |     100 |     100 | 14-17
+  prisma.ts        |     100 |      100 |     100 |     100 |
+ src/controllers   |     100 |      100 |     100 |     100 |
+  ...Controller.ts |     100 |      100 |     100 |     100 |
+  ...Controller.ts |     100 |      100 |     100 |     100 |
+  ...Controller.ts |     100 |      100 |     100 |     100 |
+ src/docs          |     100 |      100 |     100 |     100 |
+  openApiSpec.ts   |     100 |      100 |     100 |     100 |
+ src/errors        |     100 |      100 |     100 |     100 |
+  AppError.ts      |     100 |      100 |     100 |     100 |
+ src/middleware    |   97.72 |    93.33 |     100 |   97.67 |
+  ...Middleware.ts |   96.42 |       95 |     100 |   96.42 | 34
+  errorHandler.ts  |     100 |       90 |     100 |     100 | 53
+ src/repositories  |   96.49 |    91.17 |   95.83 |   96.49 |
+  ...Repository.ts |   96.87 |    93.75 |     100 |   96.87 | 171
+  ...Repository.ts |     100 |    88.88 |     100 |     100 | 56-57
+  ...Repository.ts |      75 |      100 |      75 |      75 | 34
+ src/routes        |     100 |      100 |     100 |     100 |
+  authRoutes.ts    |     100 |      100 |     100 |     100 |
+  bookingRoutes.ts |     100 |      100 |     100 |     100 |
+  docsRoutes.ts    |     100 |      100 |     100 |     100 |
+  eventRoutes.ts   |     100 |      100 |     100 |     100 |
+ src/services      |     100 |      100 |     100 |     100 |
+  authService.ts   |     100 |      100 |     100 |     100 |
+  ...ingService.ts |     100 |      100 |     100 |     100 |
+  eventService.ts  |     100 |      100 |     100 |     100 |
+ src/utils         |    97.5 |    92.85 |     100 |   97.43 |
+  clock.ts         |     100 |      100 |     100 |     100 |
+  ...ransaction.ts |   92.85 |    92.85 |     100 |    92.3 | 3
+  requestParams.ts |     100 |      100 |     100 |     100 |
+  seed.ts          |     100 |     87.5 |     100 |     100 | 87
+ src/validation    |   92.59 |       90 |     100 |   92.59 |
+  ...ingSchemas.ts |     100 |      100 |     100 |     100 |
+  commonSchemas.ts |     100 |      100 |     100 |     100 |
+  eventSchemas.ts  |      92 |       90 |     100 |      92 | 7,58
+-------------------|---------|----------|---------|---------|-------------------
+```
+
+### Frontend Test Output (`cd frontend && npm test`)
+
+```text
+> event-ticket-booking-frontend@1.0.0 test
+> vitest run
+
+
+ RUN  v5.1.2 C:/Users/Raman Chourasiya/.gemini/antigravity/scratch/event-ticket-booking-system/frontend
+
+ ✓ src/test/EventCard.test.tsx (3 tests) 574ms
+ ✓ src/test/MyBookingsPage.test.tsx (2 tests) 531ms
+ ✓ src/test/BookingModal.test.tsx (3 tests) 707ms
+ ✓ src/test/EventsDashboardAndAuth.test.tsx (2 tests) 1476ms
+ ✓ src/test/LoginPage.test.tsx (3 tests) 1562ms
+ ✓ src/test/AdminPage.test.tsx (1 test) 1769ms
+
+ Test Files  6 passed (6)
+      Tests  14 passed (14)
+   Start at  17:27:14
+   Duration  9.83s (environment 48%, setup 18%, import 18%, tests 13%, transform 2%, worker 1%)
+```
+
+---
+
+## Screenshots
+
+Place captured application screenshots under `docs/screenshots/` and replace the placeholders below:
+
+| Screen           | Description                                         | File                                             |
+| ---------------- | --------------------------------------------------- | ------------------------------------------------ |
+| Events Dashboard | Upcoming events grid with search and filter bar     | `docs/screenshots/events-dashboard.png` _(TODO)_ |
+| Booking Modal    | Ticket stepper, live total price, and confirmation  | `docs/screenshots/booking-modal.png` _(TODO)_    |
+| My Bookings      | Confirmed/cancelled booking cards and cancel dialog | `docs/screenshots/my-bookings.png` _(TODO)_      |
+| Admin Panel      | Event CRUD table, create/edit modal, and add-seats  | `docs/screenshots/admin-panel.png` _(TODO)_      |
+
+---
+
+## My AI Usage
+
+> **Note**: Fill in the `TODO` sections below with your personal workflow and reflection before finalizing submission. Raw exported conversation files belong in [`prompts/`](./prompts/README.md).
+
+### Tools Used
+
+- **TODO**: List the AI assistant(s) / IDE tools you used (e.g., Antigravity / Gemini, editor extensions, etc.) and versions/models if relevant.
+
+### How I Used AI
+
+- **TODO**: Describe how you structured phases, enforced Red-Green-Refactor TDD checkpoints, reviewed generated tests and implementation diffs, and ran manual verification.
+- **TODO**: Note any specific design decisions or edge cases you steered or verified (e.g., SQLite concurrency transaction behavior, `Clock` injection, deletion conflict rules, UI accessibility).
+
+### Reflection
+
+- **TODO**: What worked well in pair-programming with AI?
+- **TODO**: Where did you have to catch issues, guide the workflow, or manually test/verify behavior?
+- **TODO**: What would you do differently next time?
