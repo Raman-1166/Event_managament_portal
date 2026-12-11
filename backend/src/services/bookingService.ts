@@ -1,5 +1,9 @@
 import { ValidationError } from '../errors/AppError';
-import type { BookingRecord, BookingRepository } from '../repositories/bookingRepository';
+import type {
+  BookingRecord,
+  BookingRepository,
+  BookingWithEvent,
+} from '../repositories/bookingRepository';
 import type { Clock } from '../types/domain';
 import { SystemClock } from '../utils/clock';
 
@@ -18,6 +22,18 @@ export class BookingService {
       userId,
       eventId,
       tickets,
+      now: this.clock.now(),
+    });
+  }
+
+  getUserBookings(userId: string): Promise<BookingWithEvent[]> {
+    return this.bookingRepo.findByUserId(userId);
+  }
+
+  cancelBooking(userId: string, bookingId: string): Promise<BookingWithEvent> {
+    return this.bookingRepo.cancelBookingAtomically({
+      userId,
+      bookingId,
       now: this.clock.now(),
     });
   }

@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
-import { NotFoundError, ValidationError } from '../errors/AppError';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors/AppError';
 import { runWithSqliteRetry } from '../utils/prismaTransaction';
 
 export interface BookingRecord {
@@ -13,6 +13,20 @@ export interface BookingRecord {
   cancelledAt: Date | null;
 }
 
+export interface EventSummary {
+  id: string;
+  code: string;
+  name: string;
+  venue: string;
+  category: string;
+  dateTime: Date;
+  ticketPrice: number;
+}
+
+export interface BookingWithEvent extends BookingRecord {
+  event: EventSummary;
+}
+
 export interface BookTicketsParams {
   userId: string;
   eventId: string;
@@ -20,9 +34,27 @@ export interface BookTicketsParams {
   now: Date;
 }
 
+export interface CancelBookingParams {
+  userId: string;
+  bookingId: string;
+  now: Date;
+}
+
 export interface BookingRepository {
   bookTicketsAtomically(params: BookTicketsParams): Promise<BookingRecord>;
+  findByUserId(userId: string): Promise<BookingWithEvent[]>;
+  cancelBookingAtomically(params: CancelBookingParams): Promise<BookingWithEvent>;
 }
+
+const eventSummarySelect = {
+  id: true,
+  code: true,
+  name: true,
+  venue: true,
+  category: true,
+  dateTime: true,
+  ticketPrice: true,
+} as const;
 
 export class PrismaBookingRepository implements BookingRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -68,6 +100,80 @@ export class PrismaBookingRepository implements BookingRepository {
             totalPrice: event.ticketPrice * tickets,
             bookedAt: now,
             status: 'CONFIRMED',
+          },
+        });
+      }),
+    );
+  }
+
+  findByUserId(userId: string): Promise<BookingWithEvent[]> {
+    return this.prisma.booking.findMany({
+      where: { userId },
+      orderBy: { bookedAt: 'desc' },
+      include: {
+        event: {
+          select: eventSummarySelect,
+        },
+      },
+    });
+  }
+
+  cancelBookingAtomically({
+    userId,
+    bookingId,
+    now,
+  }: CancelBookingParams): Promise<BookingWithEvent> {
+    return runWithSqliteRetry(() =>
+      this.prisma.$transaction(async (tx) => {
+        const booking = await tx.booking.findUnique({
+          where: { id: bookingId },
+          include: {
+            event: {
+              select: eventSummarySelect,
+            },
+          },
+        });
+
+        if (!booking) {
+          throw new NotFoundError('Booking not found');
+        }
+        if (booking.userId !== userId) {
+          throw new ForbiddenError('You can only cancel your own bookings');
+        }
+        if (booking.status === 'CANCELLED') {
+          throw new ConflictError('Booking is already cancelled');
+        }
+        if (booking.event.dateTime <= now) {
+          throw new ValidationError('Cannot cancel booking after the event has started');
+        }
+
+        const updated = await tx.booking.updateMany({
+          where: {
+            id: bookingId,
+            userId,
+            status: 'CONFIRMED',
+          },
+          data: {
+            status: 'CANCELLED',
+            cancelledAt: now,
+          },
+        });
+
+        if (updated.count === 0) {
+          throw new ConflictError('Booking is already cancelled');
+        }
+
+        await tx.event.update({
+          where: { id: booking.eventId },
+          data: { seatsAvailable: { increment: booking.tickets } },
+        });
+
+        return tx.booking.findUniqueOrThrow({
+          where: { id: bookingId },
+          include: {
+            event: {
+              select: eventSummarySelect,
+            },
           },
         });
       }),
