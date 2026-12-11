@@ -386,9 +386,22 @@ Based on this repository's git history (`9ced767`..`ff87ea9`):
 
 ### My reflection
 
-> **TODO (write in my own words)**: Replace these prompts with your personal reflection before submission.
+**What worked**
+Antigravity was most useful for the repetitive and structural parts of the project. It scaffolded the monorepo, Prisma schema, TypeScript, ESLint/Prettier and Vitest setup quickly, so I could start on business rules early. Writing the failing `test:` commit first and then the `feat:` commit worked well because the tests acted as a clear specification for the AI. The layered design (routes, controllers, services, repositories) with an injected `Clock` and mockable repositories made the service layer easy to unit test without fake global timers. The AI was also quick at producing the React and Tailwind UI and the first versions of the component tests.
 
-- **What worked**: TODO — What parts of the TDD workflow, scaffolding, or UI implementation worked smoothly with AI assistance?
-- **What I had to fix or correct**: TODO — Which edge cases, requirements, tests, formatting, or behaviors did you steer, review, or correct yourself?
-- **What I learned**: TODO — What technical or workflow lessons did you take away from building this system?
-- **How AI changed my workflow**: TODO — How did pair-programming with AI affect your speed, testing discipline, or code review process?
+**What I had to fix or correct**
+I reviewed the generated code instead of accepting it as-is. The areas that needed the most attention were:
+- **Concurrency:** I made sure booking and cancellation use a database transaction with a conditional update (`seatsAvailable >= tickets`), and that a test fires parallel requests for the last seats. This is the part where a naive "read, check, write" would oversell.
+- **Business rules:** I checked the edge cases against the assessment: ticket count of 0, negative, decimal or missing; seats unchanged after a rejected request; booking past events; double cancellation; and only the booking owner being able to cancel.
+- **Design decisions:** I chose to block deleting an event that already has bookings (409) so booking records and price snapshots are preserved. Public registration always creates a `USER`, and the admin is created only through the seed script.
+- **Tooling issues:** Several fixes came from debugging: Express 5 `req.params` typing, Vite `ImportMeta.env` typing, ESLint fast-refresh warnings, and an ambiguous button query in a React Testing Library modal test. I also fixed Windows/PowerShell differences in the setup steps.
+
+**What I learned**
+- Red-Green-Refactor is easier to keep when each commit has one purpose, and the git history becomes a readable story of the project.
+- Race conditions need a real test and a database-level guard. Application-level checks alone are not enough.
+- Storing prices as integer minor units and saving `totalPrice` on the booking avoids rounding problems and keeps old bookings unchanged when prices change.
+- Dependency injection (repositories and a clock) makes time-dependent business rules testable and keeps services independent of Prisma.
+- Controlling a scope with clear phases and an explicit "stop after each phase" gave better results than one very large prompt.
+
+**How AI changed my workflow**
+AI made me faster at boilerplate, test writing and UI work, so I could spend more time on design decisions, edge cases and review. Using Claude outside the IDE to write and refine prompts helped me give Antigravity clearer, phase-wise instructions. The trade-off is that AI output can look correct while hiding gaps, so I had to read the code, run the tests and coverage myself, and be ready to explain every part, especially authentication, transactions and cancellation logic. I treated AI as a pair-programmer whose work I must verify, not as a replacement for understanding the code.
