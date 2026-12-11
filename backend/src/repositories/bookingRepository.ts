@@ -56,6 +56,25 @@ const eventSummarySelect = {
   ticketPrice: true,
 } as const;
 
+function assertBookingCancellable(
+  booking: BookingWithEvent | null,
+  userId: string,
+  now: Date,
+): asserts booking is BookingWithEvent {
+  if (!booking) {
+    throw new NotFoundError('Booking not found');
+  }
+  if (booking.userId !== userId) {
+    throw new ForbiddenError('You can only cancel your own bookings');
+  }
+  if (booking.status === 'CANCELLED') {
+    throw new ConflictError('Booking is already cancelled');
+  }
+  if (booking.event.dateTime <= now) {
+    throw new ValidationError('Cannot cancel booking after the event has started');
+  }
+}
+
 export class PrismaBookingRepository implements BookingRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -134,18 +153,7 @@ export class PrismaBookingRepository implements BookingRepository {
           },
         });
 
-        if (!booking) {
-          throw new NotFoundError('Booking not found');
-        }
-        if (booking.userId !== userId) {
-          throw new ForbiddenError('You can only cancel your own bookings');
-        }
-        if (booking.status === 'CANCELLED') {
-          throw new ConflictError('Booking is already cancelled');
-        }
-        if (booking.event.dateTime <= now) {
-          throw new ValidationError('Cannot cancel booking after the event has started');
-        }
+        assertBookingCancellable(booking, userId, now);
 
         const updated = await tx.booking.updateMany({
           where: {
