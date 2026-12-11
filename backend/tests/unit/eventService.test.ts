@@ -8,6 +8,8 @@ function createMockEventRepo(): EventRepository {
     create: vi.fn(),
     findById: vi.fn(),
     findByCode: vi.fn(),
+    findUpcoming: vi.fn(),
+    search: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
     hasBookings: vi.fn(),
@@ -37,7 +39,9 @@ describe('EventService (CRUD)', () => {
 
   beforeEach(() => {
     eventRepo = createMockEventRepo();
-    eventService = new EventService(eventRepo);
+    eventService = new EventService(eventRepo, {
+      now: () => new Date('2026-12-11T12:00:00.000Z'),
+    });
   });
 
   describe('createEvent', () => {
@@ -155,6 +159,36 @@ describe('EventService (CRUD)', () => {
       await eventService.deleteEvent('evt-1');
 
       expect(eventRepo.delete).toHaveBeenCalledWith('evt-1');
+    });
+  });
+
+  describe('listUpcomingEvents', () => {
+    it('queries repository using injected clock.now()', async () => {
+      const upcoming = [makeEventRecord({ id: 'evt-upcoming' })];
+      vi.mocked(eventRepo.findUpcoming).mockResolvedValue(upcoming);
+
+      const result = await eventService.listUpcomingEvents();
+
+      expect(eventRepo.findUpcoming).toHaveBeenCalledWith(new Date('2026-12-11T12:00:00.000Z'));
+      expect(result).toEqual(upcoming);
+    });
+  });
+
+  describe('searchEvents', () => {
+    it('forwards search filters to repository', async () => {
+      const matched = [makeEventRecord({ id: 'evt-match' })];
+      vi.mocked(eventRepo.search).mockResolvedValue(matched);
+
+      const filters = {
+        name: 'Summit',
+        category: 'conference' as const,
+        minPrice: 1000,
+        maxPrice: 5000,
+      };
+      const result = await eventService.searchEvents(filters);
+
+      expect(eventRepo.search).toHaveBeenCalledWith(filters);
+      expect(result).toEqual(matched);
     });
   });
 });
