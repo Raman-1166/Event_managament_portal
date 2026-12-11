@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EVENT_CATEGORIES } from '../types/domain';
+import { positiveIntField } from './commonSchemas';
 
 function emptyToUndefined(value: unknown): unknown {
   if (typeof value === 'string' && value.trim() === '') {
@@ -42,13 +43,7 @@ export const createEventSchema = z.object({
 export const updateEventSchema = createEventSchema.partial();
 
 export const addSeatsSchema = z.object({
-  seats: z
-    .number({
-      required_error: 'seats is required',
-      invalid_type_error: 'seats must be an integer',
-    })
-    .int('seats must be an integer')
-    .min(1, 'seats must be at least 1'),
+  seats: positiveIntField('seats'),
 });
 
 const optionalQueryString = z.preprocess(emptyToUndefined, z.string().trim().optional());

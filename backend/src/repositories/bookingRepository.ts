@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { NotFoundError, ValidationError } from '../errors/AppError';
+import { runWithSqliteRetry } from '../utils/prismaTransaction';
 
 export interface BookingRecord {
   id: string;
@@ -23,36 +24,6 @@ export interface BookingRepository {
   bookTicketsAtomically(params: BookTicketsParams): Promise<BookingRecord>;
 }
 
-function isRetryableSqliteConflict(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-  const code = (error as { code?: unknown }).code;
-  const message = (error as { message?: unknown }).message;
-  return (
-    code === 'P2034' ||
-    (typeof message === 'string' &&
-      (message.includes('SQLITE_BUSY') ||
-        message.includes('database is locked') ||
-        message.includes('Transaction failed due to a write conflict')))
-  );
-}
-
-async function runWithRetry<T>(operation: () => Promise<T>, maxAttempts = 6): Promise<T> {
-  let attempt = 0;
-  while (true) {
-    attempt += 1;
-    try {
-      return await operation();
-    } catch (error) {
-      if (attempt >= maxAttempts || !isRetryableSqliteConflict(error)) {
-        throw error;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 10 * attempt));
-    }
-  }
-}
-
 export class PrismaBookingRepository implements BookingRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -62,7 +33,7 @@ export class PrismaBookingRepository implements BookingRepository {
     tickets,
     now,
   }: BookTicketsParams): Promise<BookingRecord> {
-    return runWithRetry(() =>
+    return runWithSqliteRetry(() =>
       this.prisma.$transaction(async (tx) => {
         // Conditional update runs first to acquire the write lock and prevent overselling.
         const updated = await tx.event.updateMany({
