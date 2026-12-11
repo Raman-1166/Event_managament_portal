@@ -12,10 +12,17 @@ import { createAuthRouter } from './routes/authRoutes';
 import { createEventRouter } from './routes/eventRoutes';
 import { AuthService } from './services/authService';
 import { EventService } from './services/eventService';
+import type { Clock } from './types/domain';
+import { SystemClock } from './utils/clock';
 
-export function createApp(): Express {
+export interface AppDependencies {
+  clock?: Clock;
+}
+
+export function createApp(deps: AppDependencies = {}): Express {
   const app = express();
   const env = getEnv();
+  const clock = deps.clock ?? new SystemClock();
 
   app.use(cors({ origin: env.corsOrigin }));
   app.use(express.json());
@@ -30,7 +37,7 @@ export function createApp(): Express {
   const authController = new AuthController(authService);
 
   const eventRepo = new PrismaEventRepository(prisma);
-  const eventService = new EventService(eventRepo);
+  const eventService = new EventService(eventRepo, clock);
   const eventController = new EventController(eventService);
 
   app.use('/api/auth', createAuthRouter(authController));

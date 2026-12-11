@@ -36,8 +36,70 @@ const createEventSchema = z.object({
 
 const updateEventSchema = createEventSchema.partial();
 
+function emptyToUndefined(value: unknown): unknown {
+  if (typeof value === 'string' && value.trim() === '') {
+    return undefined;
+  }
+  return value;
+}
+
+const optionalQueryString = z.preprocess(emptyToUndefined, z.string().trim().optional());
+
+const optionalQueryDate = z.preprocess(emptyToUndefined, isoDateSchema.optional());
+
+const optionalQueryInt = z.preprocess((value) => {
+  const cleaned = emptyToUndefined(value);
+  if (cleaned === undefined) {
+    return undefined;
+  }
+  if (typeof cleaned === 'number') {
+    return cleaned;
+  }
+  if (typeof cleaned === 'string' && /^-?\d+$/.test(cleaned.trim())) {
+    return Number(cleaned.trim());
+  }
+  return Number.NaN;
+}, z.number().int('Price filter must be a valid integer').min(0, 'Price filter must be >= 0').optional());
+
+const searchQuerySchema = z
+  .object({
+    name: optionalQueryString,
+    venue: optionalQueryString,
+    category: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum(EVENT_CATEGORIES, {
+          errorMap: () => ({
+            message: `Category must be one of: ${EVENT_CATEGORIES.join(', ')}`,
+          }),
+        })
+        .optional(),
+    ),
+    dateFrom: optionalQueryDate,
+    dateTo: optionalQueryDate,
+    minPrice: optionalQueryInt,
+    maxPrice: optionalQueryInt,
+  })
+  .refine((q) => q.minPrice === undefined || q.maxPrice === undefined || q.minPrice <= q.maxPrice, {
+    message: 'minPrice cannot be greater than maxPrice',
+  })
+  .refine((q) => q.dateFrom === undefined || q.dateTo === undefined || q.dateFrom <= q.dateTo, {
+    message: 'dateFrom cannot be after dateTo',
+  });
+
 export class EventController {
   constructor(private readonly eventService: EventService) {}
+
+  listUpcoming = async (_req: Request, res: Response): Promise<void> => {
+    const events = await this.eventService.listUpcomingEvents();
+    res.status(200).json(events);
+  };
+
+  search = async (req: Request, res: Response): Promise<void> => {
+    const filters = searchQuerySchema.parse(req.query);
+    const events = await this.eventService.searchEvents(filters);
+    res.status(200).json(events);
+  };
 
   create = async (req: Request, res: Response): Promise<void> => {
     const payload = createEventSchema.parse(req.body);

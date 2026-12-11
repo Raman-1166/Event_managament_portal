@@ -3,11 +3,25 @@ import type {
   CreateEventData,
   EventRecord,
   EventRepository,
+  EventSearchFilters,
   UpdateEventData,
 } from '../repositories/eventRepository';
+import type { Clock } from '../types/domain';
+import { SystemClock } from '../utils/clock';
 
 export class EventService {
-  constructor(private readonly eventRepo: EventRepository) {}
+  constructor(
+    private readonly eventRepo: EventRepository,
+    private readonly clock: Clock = new SystemClock(),
+  ) {}
+
+  listUpcomingEvents(): Promise<EventRecord[]> {
+    return this.eventRepo.findUpcoming(this.clock.now());
+  }
+
+  searchEvents(filters: EventSearchFilters): Promise<EventRecord[]> {
+    return this.eventRepo.search(filters);
+  }
 
   async createEvent(data: CreateEventData): Promise<EventRecord> {
     const code = await this.ensureUniqueCode(data.code);
