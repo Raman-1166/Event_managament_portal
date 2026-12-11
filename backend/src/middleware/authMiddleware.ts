@@ -1,7 +1,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { ForbiddenError, UnauthorizedError } from '../errors/AppError';
-import { ROLES, type Role } from '../types/domain';
+import { ROLES, type AuthenticatedUser, type Role } from '../types/domain';
 
 interface JwtPayload {
   sub?: unknown;
@@ -24,25 +24,28 @@ function extractBearerToken(authHeader: string | undefined): string {
   return token;
 }
 
+function verifyAuthToken(token: string, jwtSecret: string): AuthenticatedUser {
+  const decoded = jwt.verify(token, jwtSecret) as JwtPayload;
+  if (
+    typeof decoded.sub !== 'string' ||
+    typeof decoded.email !== 'string' ||
+    !isRole(decoded.role)
+  ) {
+    throw new UnauthorizedError('Invalid token payload');
+  }
+
+  return {
+    id: decoded.sub,
+    email: decoded.email,
+    role: decoded.role,
+  };
+}
+
 export function createAuthenticateMiddleware(jwtSecret: string): RequestHandler {
   return (req: Request, _res: Response, next: NextFunction): void => {
     try {
       const token = extractBearerToken(req.headers.authorization);
-      const decoded = jwt.verify(token, jwtSecret) as JwtPayload;
-
-      if (
-        typeof decoded.sub !== 'string' ||
-        typeof decoded.email !== 'string' ||
-        !isRole(decoded.role)
-      ) {
-        throw new UnauthorizedError('Invalid token payload');
-      }
-
-      req.user = {
-        id: decoded.sub,
-        email: decoded.email,
-        role: decoded.role,
-      };
+      req.user = verifyAuthToken(token, jwtSecret);
       next();
     } catch (err) {
       if (err instanceof UnauthorizedError) {

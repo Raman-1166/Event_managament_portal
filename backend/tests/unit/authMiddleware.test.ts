@@ -7,6 +7,15 @@ import { errorHandler } from '../../src/middleware/errorHandler';
 
 const TEST_SECRET = 'middleware-test-secret';
 
+function signTestToken(
+  role: 'USER' | 'ADMIN',
+  expiresIn: jwt.SignOptions['expiresIn'] = '1h',
+): string {
+  const email = role === 'ADMIN' ? 'admin@example.com' : 'u1@example.com';
+  const sub = role === 'ADMIN' ? 'a1' : 'u1';
+  return jwt.sign({ sub, email, role }, TEST_SECRET, { expiresIn });
+}
+
 function createTestServer() {
   const app = express();
   const authenticate = createAuthenticateMiddleware(TEST_SECRET);
@@ -59,11 +68,7 @@ describe('Auth & Role Guard Middleware', () => {
   });
 
   it('returns 401 when JWT token is expired', async () => {
-    const expiredToken = jwt.sign(
-      { sub: 'u1', email: 'u1@example.com', role: 'USER' },
-      TEST_SECRET,
-      { expiresIn: -10 },
-    );
+    const expiredToken = signTestToken('USER', -10);
 
     const res = await request(app).get('/protected').set('Authorization', `Bearer ${expiredToken}`);
 
@@ -72,9 +77,7 @@ describe('Auth & Role Guard Middleware', () => {
   });
 
   it('attaches req.user and allows access for a valid JWT', async () => {
-    const token = jwt.sign({ sub: 'u1', email: 'u1@example.com', role: 'USER' }, TEST_SECRET, {
-      expiresIn: '1h',
-    });
+    const token = signTestToken('USER');
 
     const res = await request(app).get('/protected').set('Authorization', `Bearer ${token}`);
 
@@ -87,9 +90,7 @@ describe('Auth & Role Guard Middleware', () => {
   });
 
   it('returns 403 FORBIDDEN when a USER accesses an ADMIN-only route', async () => {
-    const userToken = jwt.sign({ sub: 'u1', email: 'u1@example.com', role: 'USER' }, TEST_SECRET, {
-      expiresIn: '1h',
-    });
+    const userToken = signTestToken('USER');
 
     const res = await request(app).get('/admin-only').set('Authorization', `Bearer ${userToken}`);
 
@@ -103,11 +104,7 @@ describe('Auth & Role Guard Middleware', () => {
   });
 
   it('allows access when an ADMIN accesses an ADMIN-only route', async () => {
-    const adminToken = jwt.sign(
-      { sub: 'a1', email: 'admin@example.com', role: 'ADMIN' },
-      TEST_SECRET,
-      { expiresIn: '1h' },
-    );
+    const adminToken = signTestToken('ADMIN');
 
     const res = await request(app).get('/admin-only').set('Authorization', `Bearer ${adminToken}`);
 
