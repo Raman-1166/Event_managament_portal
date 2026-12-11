@@ -7,6 +7,12 @@ export type EventCategory = (typeof EVENT_CATEGORIES)[number];
 export const BOOKING_STATUSES = ['CONFIRMED', 'CANCELLED'] as const;
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 
+export interface AuthenticatedUser {
+  id: string;
+  email: string;
+  role: Role;
+}
+
 export interface Clock {
   now(): Date;
 }
