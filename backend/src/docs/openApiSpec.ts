@@ -1,3 +1,14 @@
+function jsonBody(schemaRef: string) {
+  return {
+    required: true,
+    content: {
+      'application/json': {
+        schema: { $ref: `#/components/schemas/${schemaRef}` },
+      },
+    },
+  };
+}
+
 export const openApiSpec = {
   openapi: '3.0.3',
   info: {
@@ -29,42 +40,56 @@ export const openApiSpec = {
           },
         },
       },
-      User: {
+      RegisterRequest: {
         type: 'object',
+        required: ['name', 'email', 'password'],
         properties: {
-          id: { type: 'string' },
           name: { type: 'string' },
-          email: { type: 'string' },
-          role: { type: 'string', enum: ['USER', 'ADMIN'] },
-          createdAt: { type: 'string', format: 'date-time' },
+          email: { type: 'string', format: 'email' },
+          password: { type: 'string', minLength: 6 },
         },
       },
-      Event: {
+      LoginRequest: {
         type: 'object',
+        required: ['email', 'password'],
         properties: {
-          id: { type: 'string' },
+          email: { type: 'string', format: 'email' },
+          password: { type: 'string' },
+        },
+      },
+      CreateEventRequest: {
+        type: 'object',
+        required: [
+          'code',
+          'name',
+          'venue',
+          'category',
+          'dateTime',
+          'ticketPrice',
+          'seatsAvailable',
+        ],
+        properties: {
           code: { type: 'string' },
           name: { type: 'string' },
           venue: { type: 'string' },
           category: { type: 'string', enum: ['concert', 'conference', 'sports', 'theatre'] },
           dateTime: { type: 'string', format: 'date-time' },
-          ticketPrice: { type: 'integer', description: 'Price in minor units (e.g. cents)' },
-          seatsAvailable: { type: 'integer' },
-          createdAt: { type: 'string', format: 'date-time' },
-          updatedAt: { type: 'string', format: 'date-time' },
+          ticketPrice: { type: 'integer', minimum: 0 },
+          seatsAvailable: { type: 'integer', minimum: 0 },
         },
       },
-      Booking: {
+      BookTicketsRequest: {
         type: 'object',
+        required: ['tickets'],
         properties: {
-          id: { type: 'string' },
-          userId: { type: 'string' },
-          eventId: { type: 'string' },
-          tickets: { type: 'integer' },
-          totalPrice: { type: 'integer' },
-          bookedAt: { type: 'string', format: 'date-time' },
-          status: { type: 'string', enum: ['CONFIRMED', 'CANCELLED'] },
-          cancelledAt: { type: 'string', format: 'date-time', nullable: true },
+          tickets: { type: 'integer', minimum: 1 },
+        },
+      },
+      AddSeatsRequest: {
+        type: 'object',
+        required: ['seats'],
+        properties: {
+          seats: { type: 'integer', minimum: 1 },
         },
       },
     },
@@ -79,12 +104,14 @@ export const openApiSpec = {
     '/api/auth/register': {
       post: {
         summary: 'Register a new USER account',
+        requestBody: jsonBody('RegisterRequest'),
         responses: { 201: { description: 'Registered' }, 409: { description: 'Duplicate email' } },
       },
     },
     '/api/auth/login': {
       post: {
         summary: 'Login and receive JWT',
+        requestBody: jsonBody('LoginRequest'),
         responses: {
           200: { description: 'Authenticated' },
           401: { description: 'Invalid credentials' },
@@ -100,6 +127,7 @@ export const openApiSpec = {
       post: {
         summary: 'Create an event (Admin only)',
         security: [{ bearerAuth: [] }],
+        requestBody: jsonBody('CreateEventRequest'),
         responses: {
           201: { description: 'Created' },
           403: { description: 'Forbidden' },
@@ -111,6 +139,19 @@ export const openApiSpec = {
       get: {
         summary: 'Search and filter events',
         security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'name', in: 'query', schema: { type: 'string' } },
+          { name: 'venue', in: 'query', schema: { type: 'string' } },
+          {
+            name: 'category',
+            in: 'query',
+            schema: { type: 'string', enum: ['concert', 'conference', 'sports', 'theatre'] },
+          },
+          { name: 'dateFrom', in: 'query', schema: { type: 'string', format: 'date-time' } },
+          { name: 'dateTo', in: 'query', schema: { type: 'string', format: 'date-time' } },
+          { name: 'minPrice', in: 'query', schema: { type: 'integer', minimum: 0 } },
+          { name: 'maxPrice', in: 'query', schema: { type: 'integer', minimum: 0 } },
+        ],
         responses: { 200: { description: 'Matching events' } },
       },
     },
@@ -118,6 +159,7 @@ export const openApiSpec = {
       put: {
         summary: 'Update an event (Admin only)',
         security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         responses: {
           200: { description: 'Updated' },
           404: { description: 'Not found' },
@@ -127,6 +169,7 @@ export const openApiSpec = {
       delete: {
         summary: 'Delete an event with no bookings (Admin only)',
         security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         responses: {
           204: { description: 'Deleted' },
           409: { description: 'Has existing bookings' },
@@ -137,6 +180,8 @@ export const openApiSpec = {
       post: {
         summary: 'Add available seats to an event (Admin only)',
         security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: jsonBody('AddSeatsRequest'),
         responses: { 200: { description: 'Seats added' } },
       },
     },
@@ -144,6 +189,8 @@ export const openApiSpec = {
       post: {
         summary: 'Atomically book tickets for an upcoming event',
         security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: jsonBody('BookTicketsRequest'),
         responses: {
           201: { description: 'Booking confirmed' },
           400: { description: 'Invalid request or insufficient seats' },
@@ -161,6 +208,7 @@ export const openApiSpec = {
       post: {
         summary: 'Atomically cancel a confirmed booking before event start',
         security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         responses: {
           200: { description: 'Cancelled' },
           403: { description: 'Not booking owner' },
