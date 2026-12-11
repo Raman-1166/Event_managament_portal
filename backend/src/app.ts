@@ -5,8 +5,9 @@ import { prisma } from './config/prisma';
 import { AuthController } from './controllers/authController';
 import { BookingController } from './controllers/bookingController';
 import { EventController } from './controllers/eventController';
+import { openApiSpec, renderSwaggerHtml } from './docs/openApiSpec';
 import { createAuthenticateMiddleware } from './middleware/authMiddleware';
-import { errorHandler } from './middleware/errorHandler';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { PrismaBookingRepository } from './repositories/bookingRepository';
 import { PrismaEventRepository } from './repositories/eventRepository';
 import { PrismaUserRepository } from './repositories/userRepository';
@@ -48,10 +49,21 @@ export function createApp(deps: AppDependencies = {}): Express {
   const bookingService = new BookingService(bookingRepo, clock);
   const bookingController = new BookingController(bookingService);
 
+  app.get('/api/health', (_req, res) => {
+    res.status(200).json({ status: 'ok' });
+  });
+  app.get('/api/openapi.json', (_req, res) => {
+    res.status(200).json(openApiSpec);
+  });
+  app.get('/api/docs', (_req, res) => {
+    res.status(200).type('html').send(renderSwaggerHtml());
+  });
+
   app.use('/api/auth', createAuthRouter(authController));
   app.use('/api/events', createEventRouter(eventController, bookingController, authenticate));
   app.use('/api/bookings', createBookingRouter(bookingController, authenticate));
 
+  app.use(notFoundHandler);
   app.use(errorHandler);
   return app;
 }

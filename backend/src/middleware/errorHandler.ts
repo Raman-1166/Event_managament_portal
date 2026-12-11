@@ -10,6 +10,19 @@ export function asyncHandler(
   };
 }
 
+export function notFoundHandler(_req: Request, res: Response): void {
+  res.status(404).json({
+    error: {
+      code: 'NOT_FOUND',
+      message: 'Route not found',
+    },
+  });
+}
+
+function isMalformedJsonError(err: unknown): boolean {
+  return err instanceof SyntaxError && 'body' in err;
+}
+
 export function errorHandler(
   err: unknown,
   _req: Request,
@@ -21,6 +34,16 @@ export function errorHandler(
       error: {
         code: err.code,
         message: err.message,
+      },
+    });
+    return;
+  }
+
+  if (isMalformedJsonError(err)) {
+    res.status(400).json({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Malformed JSON request body',
       },
     });
     return;
