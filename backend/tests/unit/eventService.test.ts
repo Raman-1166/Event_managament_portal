@@ -11,6 +11,7 @@ function createMockEventRepo(): EventRepository {
     findUpcoming: vi.fn(),
     search: vi.fn(),
     update: vi.fn(),
+    addSeats: vi.fn(),
     delete: vi.fn(),
     hasBookings: vi.fn(),
   };
@@ -189,6 +190,26 @@ describe('EventService (CRUD)', () => {
 
       expect(eventRepo.search).toHaveBeenCalledWith(filters);
       expect(result).toEqual(matched);
+    });
+  });
+
+  describe('addSeats', () => {
+    it('increments seats for an existing event', async () => {
+      const updated = makeEventRecord({ id: 'evt-1', seatsAvailable: 125 });
+      vi.mocked(eventRepo.findById).mockResolvedValue(makeEventRecord({ id: 'evt-1' }));
+      vi.mocked(eventRepo.addSeats).mockResolvedValue(updated);
+
+      const result = await eventService.addSeats('evt-1', 25);
+
+      expect(eventRepo.addSeats).toHaveBeenCalledWith('evt-1', 25);
+      expect(result.seatsAvailable).toBe(125);
+    });
+
+    it('throws NotFoundError when event does not exist', async () => {
+      vi.mocked(eventRepo.findById).mockResolvedValue(null);
+
+      await expect(eventService.addSeats('missing', 10)).rejects.toBeInstanceOf(NotFoundError);
+      expect(eventRepo.addSeats).not.toHaveBeenCalled();
     });
   });
 });
