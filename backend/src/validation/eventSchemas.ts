@@ -41,6 +41,16 @@ export const createEventSchema = z.object({
 
 export const updateEventSchema = createEventSchema.partial();
 
+export const addSeatsSchema = z.object({
+  seats: z
+    .number({
+      required_error: 'seats is required',
+      invalid_type_error: 'seats must be an integer',
+    })
+    .int('seats must be an integer')
+    .min(1, 'seats must be at least 1'),
+});
+
 const optionalQueryString = z.preprocess(emptyToUndefined, z.string().trim().optional());
 const optionalQueryDate = z.preprocess(emptyToUndefined, isoDateSchema.optional());
 

@@ -51,6 +51,11 @@ export class EventService {
     return this.eventRepo.update(id, nextData);
   }
 
+  async addSeats(id: string, seats: number): Promise<EventRecord> {
+    await this.requireEventById(id);
+    return this.eventRepo.addSeats(id, seats);
+  }
+
   async deleteEvent(id: string): Promise<void> {
     await this.requireEventById(id);
 

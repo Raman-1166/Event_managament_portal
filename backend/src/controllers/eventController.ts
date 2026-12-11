@@ -3,6 +3,7 @@ import { ValidationError } from '../errors/AppError';
 import type { EventService } from '../services/eventService';
 import { getRouteParam } from '../utils/requestParams';
 import {
+  addSeatsSchema,
   createEventSchema,
   searchEventsQuerySchema,
   updateEventSchema,
@@ -35,6 +36,13 @@ export class EventController {
       throw new ValidationError('At least one field must be provided for update');
     }
     const updated = await this.eventService.updateEvent(id, payload);
+    res.status(200).json(updated);
+  };
+
+  addSeats = async (req: Request, res: Response): Promise<void> => {
+    const id = getRouteParam(req.params.id, 'id');
+    const { seats } = addSeatsSchema.parse(req.body);
+    const updated = await this.eventService.addSeats(id, seats);
     res.status(200).json(updated);
   };
 

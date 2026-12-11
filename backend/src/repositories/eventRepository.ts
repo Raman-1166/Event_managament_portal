@@ -43,6 +43,7 @@ export interface EventRepository {
   findUpcoming(now: Date): Promise<EventRecord[]>;
   search(filters: EventSearchFilters): Promise<EventRecord[]>;
   update(id: string, data: UpdateEventData): Promise<EventRecord>;
+  addSeats(id: string, seats: number): Promise<EventRecord>;
   delete(id: string): Promise<void>;
   hasBookings(eventId: string): Promise<boolean>;
 }
@@ -104,6 +105,13 @@ export class PrismaEventRepository implements EventRepository {
 
   update(id: string, data: UpdateEventData): Promise<EventRecord> {
     return this.prisma.event.update({ where: { id }, data });
+  }
+
+  addSeats(id: string, seats: number): Promise<EventRecord> {
+    return this.prisma.event.update({
+      where: { id },
+      data: { seatsAvailable: { increment: seats } },
+    });
   }
 
   async delete(id: string): Promise<void> {

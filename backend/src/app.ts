@@ -3,14 +3,17 @@ import express, { type Express } from 'express';
 import { getEnv } from './config/env';
 import { prisma } from './config/prisma';
 import { AuthController } from './controllers/authController';
+import { BookingController } from './controllers/bookingController';
 import { EventController } from './controllers/eventController';
 import { createAuthenticateMiddleware } from './middleware/authMiddleware';
 import { errorHandler } from './middleware/errorHandler';
+import { PrismaBookingRepository } from './repositories/bookingRepository';
 import { PrismaEventRepository } from './repositories/eventRepository';
 import { PrismaUserRepository } from './repositories/userRepository';
 import { createAuthRouter } from './routes/authRoutes';
 import { createEventRouter } from './routes/eventRoutes';
 import { AuthService } from './services/authService';
+import { BookingService } from './services/bookingService';
 import { EventService } from './services/eventService';
 import type { Clock } from './types/domain';
 import { SystemClock } from './utils/clock';
@@ -40,8 +43,12 @@ export function createApp(deps: AppDependencies = {}): Express {
   const eventService = new EventService(eventRepo, clock);
   const eventController = new EventController(eventService);
 
+  const bookingRepo = new PrismaBookingRepository(prisma);
+  const bookingService = new BookingService(bookingRepo, clock);
+  const bookingController = new BookingController(bookingService);
+
   app.use('/api/auth', createAuthRouter(authController));
-  app.use('/api/events', createEventRouter(eventController, authenticate));
+  app.use('/api/events', createEventRouter(eventController, bookingController, authenticate));
 
   app.use(errorHandler);
   return app;
