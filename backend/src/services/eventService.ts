@@ -10,11 +10,7 @@ export class EventService {
   constructor(private readonly eventRepo: EventRepository) {}
 
   async createEvent(data: CreateEventData): Promise<EventRecord> {
-    const code = data.code.trim();
-    const existing = await this.eventRepo.findByCode(code);
-    if (existing) {
-      throw new ConflictError(`Event code "${code}" is already in use`);
-    }
+    const code = await this.ensureUniqueCode(data.code);
 
     return this.eventRepo.create({
       ...data,
@@ -25,21 +21,12 @@ export class EventService {
   }
 
   async updateEvent(id: string, data: UpdateEventData): Promise<EventRecord> {
-    const existing = await this.eventRepo.findById(id);
-    if (!existing) {
-      throw new NotFoundError('Event not found');
-    }
+    await this.requireEventById(id);
 
     const nextData: UpdateEventData = { ...data };
     if (data.code !== undefined) {
-      const code = data.code.trim();
-      const eventWithCode = await this.eventRepo.findByCode(code);
-      if (eventWithCode && eventWithCode.id !== id) {
-        throw new ConflictError(`Event code "${code}" is already in use`);
-      }
-      nextData.code = code;
+      nextData.code = await this.ensureUniqueCode(data.code, id);
     }
-
     if (data.name !== undefined) {
       nextData.name = data.name.trim();
     }
@@ -51,10 +38,7 @@ export class EventService {
   }
 
   async deleteEvent(id: string): Promise<void> {
-    const existing = await this.eventRepo.findById(id);
-    if (!existing) {
-      throw new NotFoundError('Event not found');
-    }
+    await this.requireEventById(id);
 
     // Block deletion when bookings exist to preserve booking history and totalPrice snapshots.
     const bookingsExist = await this.eventRepo.hasBookings(id);
@@ -63,5 +47,22 @@ export class EventService {
     }
 
     await this.eventRepo.delete(id);
+  }
+
+  private async requireEventById(id: string): Promise<EventRecord> {
+    const existing = await this.eventRepo.findById(id);
+    if (!existing) {
+      throw new NotFoundError('Event not found');
+    }
+    return existing;
+  }
+
+  private async ensureUniqueCode(rawCode: string, excludeEventId?: string): Promise<string> {
+    const code = rawCode.trim();
+    const existing = await this.eventRepo.findByCode(code);
+    if (existing && existing.id !== excludeEventId) {
+      throw new ConflictError(`Event code "${code}" is already in use`);
+    }
+    return code;
   }
 }

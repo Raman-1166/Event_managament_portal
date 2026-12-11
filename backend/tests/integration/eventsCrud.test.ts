@@ -1,26 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { createApp } from '../../src/app';
-import { getEnv } from '../../src/config/env';
+import { createTestUserWithToken } from '../helpers/auth';
 import { resetDatabase, testPrisma } from '../helpers/db';
-
-async function createUserWithToken(role: 'USER' | 'ADMIN', email: string) {
-  const passwordHash = await bcrypt.hash('Password123!', 4);
-  const user = await testPrisma.user.create({
-    data: {
-      name: role === 'ADMIN' ? 'Admin User' : 'Regular User',
-      email,
-      passwordHash,
-      role,
-    },
-  });
-  const token = jwt.sign({ sub: user.id, email: user.email, role: user.role }, getEnv().jwtSecret, {
-    expiresIn: '1h',
-  });
-  return { user, token };
-}
 
 const validEventPayload = {
   code: 'JAZZ-2027',
@@ -40,8 +22,8 @@ describe('Events CRUD API (/api/events)', () => {
 
   beforeEach(async () => {
     await resetDatabase();
-    const admin = await createUserWithToken('ADMIN', 'admin@example.com');
-    const user = await createUserWithToken('USER', 'user@example.com');
+    const admin = await createTestUserWithToken('ADMIN', 'admin@example.com');
+    const user = await createTestUserWithToken('USER', 'user@example.com');
     adminToken = admin.token;
     userToken = user.token;
     userId = user.user.id;
