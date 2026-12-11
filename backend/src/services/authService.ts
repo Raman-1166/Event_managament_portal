@@ -35,6 +35,10 @@ export interface AuthResult {
 
 const DEFAULT_SALT_ROUNDS = 10;
 
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
 function toSafeUser(user: UserRecord): SafeUser {
   return {
     id: user.id,
@@ -56,7 +60,7 @@ export class AuthService {
   }
 
   async register(input: RegisterInput): Promise<AuthResult> {
-    const email = input.email.trim().toLowerCase();
+    const email = normalizeEmail(input.email);
     const existing = await this.userRepo.findByEmail(email);
     if (existing) {
       throw new ConflictError('An account with this email already exists');
@@ -71,14 +75,11 @@ export class AuthService {
       role: 'USER',
     });
 
-    return {
-      token: this.signToken(user),
-      user: toSafeUser(user),
-    };
+    return this.buildAuthResult(user);
   }
 
   async login(input: LoginInput): Promise<AuthResult> {
-    const email = input.email.trim().toLowerCase();
+    const email = normalizeEmail(input.email);
     const user = await this.userRepo.findByEmail(email);
     if (!user) {
       throw new UnauthorizedError('Invalid email or password');
@@ -89,6 +90,10 @@ export class AuthService {
       throw new UnauthorizedError('Invalid email or password');
     }
 
+    return this.buildAuthResult(user);
+  }
+
+  private buildAuthResult(user: UserRecord): AuthResult {
     return {
       token: this.signToken(user),
       user: toSafeUser(user),

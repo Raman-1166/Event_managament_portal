@@ -1,15 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../src/app';
-import { testPrisma } from '../helpers/db';
+import { resetDatabase } from '../helpers/db';
 
 describe('Auth API (/api/auth)', () => {
   const app = createApp();
 
   beforeEach(async () => {
-    await testPrisma.booking.deleteMany();
-    await testPrisma.event.deleteMany();
-    await testPrisma.user.deleteMany();
+    await resetDatabase();
   });
 
   describe('POST /api/auth/register', () => {
