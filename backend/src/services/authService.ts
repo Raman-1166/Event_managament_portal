@@ -1,0 +1,103 @@
+import bcrypt from 'bcrypt';
+import jwt, { type SignOptions } from 'jsonwebtoken';
+import { ConflictError, UnauthorizedError } from '../errors/AppError';
+import type { UserRecord, UserRepository } from '../repositories/userRepository';
+
+export interface AuthServiceConfig {
+  jwtSecret: string;
+  jwtExpiresIn: string;
+  saltRounds?: number;
+}
+
+export interface RegisterInput {
+  name: string;
+  email: string;
+  password: string;
+}
+
+export interface LoginInput {
+  email: string;
+  password: string;
+}
+
+export interface SafeUser {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  createdAt: Date;
+}
+
+export interface AuthResult {
+  token: string;
+  user: SafeUser;
+}
+
+const DEFAULT_SALT_ROUNDS = 10;
+
+function toSafeUser(user: UserRecord): SafeUser {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    createdAt: user.createdAt,
+  };
+}
+
+export class AuthService {
+  private readonly saltRounds: number;
+
+  constructor(
+    private readonly userRepo: UserRepository,
+    private readonly config: AuthServiceConfig,
+  ) {
+    this.saltRounds = config.saltRounds ?? DEFAULT_SALT_ROUNDS;
+  }
+
+  async register(input: RegisterInput): Promise<AuthResult> {
+    const email = input.email.trim().toLowerCase();
+    const existing = await this.userRepo.findByEmail(email);
+    if (existing) {
+      throw new ConflictError('An account with this email already exists');
+    }
+
+    const passwordHash = await bcrypt.hash(input.password, this.saltRounds);
+    // Registration always creates a standard USER regardless of caller payload.
+    const user = await this.userRepo.create({
+      name: input.name.trim(),
+      email,
+      passwordHash,
+      role: 'USER',
+    });
+
+    return {
+      token: this.signToken(user),
+      user: toSafeUser(user),
+    };
+  }
+
+  async login(input: LoginInput): Promise<AuthResult> {
+    const email = input.email.trim().toLowerCase();
+    const user = await this.userRepo.findByEmail(email);
+    if (!user) {
+      throw new UnauthorizedError('Invalid email or password');
+    }
+
+    const matches = await bcrypt.compare(input.password, user.passwordHash);
+    if (!matches) {
+      throw new UnauthorizedError('Invalid email or password');
+    }
+
+    return {
+      token: this.signToken(user),
+      user: toSafeUser(user),
+    };
+  }
+
+  private signToken(user: UserRecord): string {
+    return jwt.sign({ sub: user.id, email: user.email, role: user.role }, this.config.jwtSecret, {
+      expiresIn: this.config.jwtExpiresIn,
+    } as SignOptions);
+  }
+}
