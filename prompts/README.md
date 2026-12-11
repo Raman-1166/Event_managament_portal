@@ -1,5 +1,5 @@
 # Prompts & Conversation Exports
 
-This folder is reserved for raw exported Antigravity conversation files added manually by the repository owner.
+Raw, unedited exports of all AI sessions used for this assessment.
 
-Do not summarize or edit conversation history here.
+_(Reserved for manually exported conversation files added by the repository owner. Do not summarize or edit chat history here.)_

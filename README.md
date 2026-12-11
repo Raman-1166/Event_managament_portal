@@ -369,19 +369,26 @@ Place captured application screenshots under `docs/screenshots/` and replace the
 
 ## My AI Usage
 
-> **Note**: Fill in the `TODO` sections below with your personal workflow and reflection before finalizing submission. Raw exported conversation files belong in [`prompts/`](./prompts/README.md).
+### AI tools used
 
-### Tools Used
+- **Antigravity (Gemini)** — AI coding assistant used inside the Antigravity IDE/CLI workflow.
+- **TODO**: Add any other AI tools, extensions, or assistants you used alongside Antigravity.
 
-- **TODO**: List the AI assistant(s) / IDE tools you used (e.g., Antigravity / Gemini, editor extensions, etc.) and versions/models if relevant.
+### How I used them
 
-### How I Used AI
+Based on this repository's git history (`9ced767`..`ff87ea9`):
 
-- **TODO**: Describe how you structured phases, enforced Red-Green-Refactor TDD checkpoints, reviewed generated tests and implementation diffs, and ran manual verification.
-- **TODO**: Note any specific design decisions or edge cases you steered or verified (e.g., SQLite concurrency transaction behavior, `Clock` injection, deletion conflict rules, UI accessibility).
+- **Scaffolding & Configuration**: Initialized the monorepo layout (`/backend`, `/frontend`, `/prompts`), TypeScript configs, ESLint/Prettier setup, Prisma SQLite schema + initial migration, and Vitest test runners (`9ced767`).
+- **TDD Test Generation (`test:` commits)**: Authored failing unit and integration test suites ahead of implementation for auth registration/login (`aab6ae0`), JWT & role middleware (`da5ea2a`), events CRUD & unique codes (`58e3dbf`), upcoming listing & search filters (`a55ce0d`), ticket booking + parallel oversell concurrency + `add-seats` (`4c07e5b`), my-bookings + cancellation races (`63695de`), database seeding (`1987cf2`), and error/OpenAPI hardening (`f991d55`).
+- **Feature Implementation (`feat:` commits)**: Implemented layered Express routes/controllers/services/Prisma repositories, typed `AppError` handling, `Clock` injection, transactional SQLite retry/booking/cancellation flows, idempotent admin/event seed script, OpenAPI/Swagger endpoints, and the React + Tailwind frontend (`96117bd`).
+- **Refactoring & Debugging (`refactor:` commits & verification fixes)**: Extracted shared helpers (`normalizeEmail`/`buildAuthResult`, `verifyAuthToken`, `ensureUniqueCode`, `runWithSqliteRetry`, `assertBookingCancellable`, Zod schemas, `docsRoutes`), resolved Express 5 `req.params` typing, TypeScript/Vite `ImportMeta.env` typing, ESLint fast-refresh warnings, and React Testing Library modal button query ambiguity.
+- **Documentation Drafting**: Generated initial project documentation, API table, verbatim test/coverage outputs, and screenshot/`My AI Usage` placeholders (`ff87ea9`).
 
-### Reflection
+### My reflection
 
-- **TODO**: What worked well in pair-programming with AI?
-- **TODO**: Where did you have to catch issues, guide the workflow, or manually test/verify behavior?
-- **TODO**: What would you do differently next time?
+> **TODO (write in my own words)**: Replace these prompts with your personal reflection before submission.
+
+- **What worked**: TODO — What parts of the TDD workflow, scaffolding, or UI implementation worked smoothly with AI assistance?
+- **What I had to fix or correct**: TODO — Which edge cases, requirements, tests, formatting, or behaviors did you steer, review, or correct yourself?
+- **What I learned**: TODO — What technical or workflow lessons did you take away from building this system?
+- **How AI changed my workflow**: TODO — How did pair-programming with AI affect your speed, testing discipline, or code review process?
