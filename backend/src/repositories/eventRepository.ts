@@ -47,6 +47,16 @@ export interface EventRepository {
   hasBookings(eventId: string): Promise<boolean>;
 }
 
+function buildRangeFilter<T>(min?: T, max?: T): { gte?: T; lte?: T } | undefined {
+  if (min === undefined && max === undefined) {
+    return undefined;
+  }
+  return {
+    ...(min !== undefined ? { gte: min } : {}),
+    ...(max !== undefined ? { lte: max } : {}),
+  };
+}
+
 export class PrismaEventRepository implements EventRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -70,28 +80,20 @@ export class PrismaEventRepository implements EventRepository {
   }
 
   search(filters: EventSearchFilters): Promise<EventRecord[]> {
-    const where: Prisma.EventWhereInput = {};
+    const where: Prisma.EventWhereInput = {
+      ...(filters.name ? { name: { contains: filters.name } } : {}),
+      ...(filters.venue ? { venue: { contains: filters.venue } } : {}),
+      ...(filters.category ? { category: filters.category } : {}),
+    };
 
-    if (filters.name) {
-      where.name = { contains: filters.name };
+    const dateRange = buildRangeFilter(filters.dateFrom, filters.dateTo);
+    if (dateRange) {
+      where.dateTime = dateRange;
     }
-    if (filters.venue) {
-      where.venue = { contains: filters.venue };
-    }
-    if (filters.category) {
-      where.category = filters.category;
-    }
-    if (filters.dateFrom || filters.dateTo) {
-      where.dateTime = {
-        ...(filters.dateFrom ? { gte: filters.dateFrom } : {}),
-        ...(filters.dateTo ? { lte: filters.dateTo } : {}),
-      };
-    }
-    if (filters.minPrice !== undefined || filters.maxPrice !== undefined) {
-      where.ticketPrice = {
-        ...(filters.minPrice !== undefined ? { gte: filters.minPrice } : {}),
-        ...(filters.maxPrice !== undefined ? { lte: filters.maxPrice } : {}),
-      };
+
+    const priceRange = buildRangeFilter(filters.minPrice, filters.maxPrice);
+    if (priceRange) {
+      where.ticketPrice = priceRange;
     }
 
     return this.prisma.event.findMany({
