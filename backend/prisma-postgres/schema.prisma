@@ -1,0 +1,116 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(uuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  /// USER | ORGANIZER | ADMIN
+  role         String    @default("USER")
+  createdAt    DateTime  @default(now())
+  bookings     Booking[]
+  ownedEvents  Event[]
+}
+
+model Event {
+  id             String    @id @default(uuid())
+  code           String    @unique
+  name           String
+  venue          String
+  category       String
+  dateTime       DateTime
+  ticketPrice    Int
+  seatsAvailable Int
+  totalSeats     Int
+  currency       String    @default("INR")
+  description    String?
+  imageUrl       String?
+  /// DRAFT | PUBLISHED | COMPLETED
+  status         String    @default("PUBLISHED")
+  /// The ORGANIZER (or ADMIN) who manages the event. null = unassigned (admins only).
+  ownerId        String?
+  /// Optimistic concurrency: +1 on every management write (never on bookings).
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  owner    User?     @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  bookings Booking[]
+
+  @@index([dateTime])
+  @@index([category])
+  @@index([status, dateTime])
+  @@index([ownerId, dateTime])
+}
+
+model Booking {
+  id              String           @id @default(uuid())
+  userId          String
+  eventId         String
+  tickets         Int
+  totalPrice      Int
+  bookedAt        DateTime         @default(now())
+  status          String           @default("CONFIRMED")
+  cancelledAt     DateTime?
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  event           Event            @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  idempotencyKeys IdempotencyKey[]
+
+  @@index([userId])
+  @@index([eventId])
+}
+
+/// Server-side logout: denylist of token hashes until they expire.
+model RevokedToken {
+  tokenHash String   @id
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+/// Booking requests already executed for (userId, Idempotency-Key); a retry replays the booking.
+model IdempotencyKey {
+  userId      String
+  key         String
+  requestHash String
+  bookingId   String
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+  booking     Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+  @@index([bookingId])
+  @@index([expiresAt])
+}
+
+/// Append-only trail of management actions (no foreign keys so deleted entities keep their history).
+model AuditLog {
+  id           Int      @id @default(autoincrement())
+  createdAt    DateTime @default(now())
+  actorId      String
+  actorEmail   String
+  actorRole    String
+  action       String
+  entityType   String
+  entityId     String
+  entityLabel  String
+  eventOwnerId String?
+  before       Json?
+  after        Json?
+
+  @@index([createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([eventOwnerId, createdAt])
+}

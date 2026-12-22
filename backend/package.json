@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
+    "build:vercel": "node scripts/vercel-build.mjs",
     "start": "node dist/server.js",
     "test": "vitest run",
     "test:watch": "vitest",

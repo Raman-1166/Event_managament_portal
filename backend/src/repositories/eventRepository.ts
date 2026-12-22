@@ -13,6 +13,7 @@ import {
 import { ConflictError, NotFoundError, ValidationError } from '../errors/AppError';
 import type { EventCategory } from '../types/domain';
 import { toSkipTake, type Page, type PageRequest } from '../utils/pagination';
+import { containsInsensitive } from '../utils/prismaFilters';
 import { runWithSqliteRetry } from '../utils/prismaTransaction'; // [P4] same retry wrapper as bookings
 import { writeAuditEntry, type AuditContext, type AuditEntryInput } from './auditLogRepository'; // [P4]
 
@@ -292,8 +293,8 @@ export class PrismaEventRepository implements EventRepository {
     const where: Prisma.EventWhereInput = {
       ...statusFilter(options),
       ...ownerFilter(options),
-      ...(filters.name ? { name: { contains: filters.name } } : {}),
-      ...(filters.venue ? { venue: { contains: filters.venue } } : {}),
+      ...(filters.name ? { name: containsInsensitive(filters.name) } : {}),
+      ...(filters.venue ? { venue: containsInsensitive(filters.venue) } : {}),
       ...(filters.category ? { category: filters.category } : {}),
     };
 

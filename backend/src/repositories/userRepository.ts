@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { ConflictError, NotFoundError } from '../errors/AppError';
 import type { Role } from '../types/domain';
 import { toSkipTake, type Page, type PageRequest } from '../utils/pagination';
+import { containsInsensitive } from '../utils/prismaFilters';
 import { runWithSqliteRetry } from '../utils/prismaTransaction';
 import { writeAuditEntry, type AuditContext } from './auditLogRepository';
 
@@ -67,7 +68,9 @@ export class PrismaUserRepository implements UserRepository {
   async list(filters: UserListFilters, page: PageRequest): Promise<Page<UserSummary>> {
     const where: Prisma.UserWhereInput = {
       ...(filters.role ? { role: filters.role } : {}),
-      ...(filters.q ? { OR: [{ name: { contains: filters.q } }, { email: { contains: filters.q } }] } : {}),
+      ...(filters.q
+        ? { OR: [{ name: containsInsensitive(filters.q) }, { email: containsInsensitive(filters.q) }] }
+        : {}),
     };
     const [total, items] = await this.prisma.$transaction([
       this.prisma.user.count({ where }),

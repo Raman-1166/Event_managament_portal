@@ -63,7 +63,7 @@ function parsePort(raw: string | undefined): number {
 }
 
 function parseTrustProxyHops(raw: string | undefined): number {
-  if (raw === undefined || raw.trim() === '') return 0;
+  if (raw === undefined || raw.trim() === '') return process.env.VERCEL === '1' ? 1 : 0;
   const hops = Number(raw);
   if (!Number.isInteger(hops) || hops < 0) {
     throw new Error('TRUST_PROXY must be a non-negative integer (number of proxy hops)');
@@ -82,6 +82,13 @@ function parseCancellationCutoffHours(raw: string | undefined): number {
   return hours;
 }
 
+function resolveCorsOrigin(): string {
+  if (process.env.CORS_ORIGIN?.trim()) return process.env.CORS_ORIGIN.trim();
+  const vercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
+  if (vercelHost) return `https://${vercelHost}`;
+  return 'http://localhost:5173';
+}
+
 export function getEnv(): AppEnv {
   const nodeEnv = process.env.NODE_ENV ?? '';
   return {
@@ -89,7 +96,7 @@ export function getEnv(): AppEnv {
     port: parsePort(process.env.PORT),
     jwtSecret: resolveJwtSecret(process.env.JWT_SECRET, nodeEnv),
     jwtExpiresIn: normaliseExpiresIn(process.env.JWT_EXPIRES_IN),
-    corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+    corsOrigin: resolveCorsOrigin(),
     trustProxyHops: parseTrustProxyHops(process.env.TRUST_PROXY),
     cancellationCutoffHours: parseCancellationCutoffHours(process.env.CANCELLATION_CUTOFF_HOURS),
   };
