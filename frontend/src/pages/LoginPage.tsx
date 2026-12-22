@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { toApiError } from '../api/errors';
 import { useAuth } from '../auth/useAuth';
@@ -17,19 +17,24 @@ interface Errors {
   password?: string;
 }
 
-export function LoginPage() {
-  usePageTitle('Log in');
-  const { login, endReason } = useAuth();
-  const [params] = useSearchParams();
-  const next = params.get('next');
+interface LoginFormProps {
+  login: (input: { email: string; password: string }) => Promise<void>;
+}
 
+function LoginForm({ login }: LoginFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const fieldKey = useId();
+  const formRef = useRef<HTMLFormElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    formRef.current?.reset();
+  }, []);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -46,6 +51,9 @@ export function LoginPage() {
     setPending(true);
     try {
       await login({ email: email.trim(), password });
+      setEmail('');
+      setPassword('');
+      formRef.current?.reset();
       // PublicOnlyRoute now sends the user on to ?next= (or home).
     } catch (err) {
       const apiError = toApiError(err);
@@ -59,6 +67,55 @@ export function LoginPage() {
   }
 
   return (
+    <form
+      ref={formRef}
+      onSubmit={handleSubmit}
+      noValidate
+      autoComplete="off"
+      className="mt-6 space-y-5"
+    >
+      {formError ? <Alert tone="error">{formError}</Alert> : null}
+      <TextField
+        ref={emailRef}
+        label="Email"
+        type="email"
+        name={`email-${fieldKey}`}
+        autoComplete="off"
+        inputMode="email"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        error={errors.email}
+      />
+      <PasswordField
+        ref={passwordRef}
+        label="Password"
+        name={`password-${fieldKey}`}
+        autoComplete="new-password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        error={errors.password}
+      />
+      <Button type="submit" className="w-full" disabled={pending}>
+        {pending ? (
+          <>
+            <Spinner />
+            Logging in…
+          </>
+        ) : (
+          'Log in'
+        )}
+      </Button>
+    </form>
+  );
+}
+
+export function LoginPage() {
+  usePageTitle('Log in');
+  const { login, endReason } = useAuth();
+  const [params] = useSearchParams();
+  const next = params.get('next');
+
+  return (
     <AuthLayout>
       <PageHeading>Welcome back</PageHeading>
       <p className="mt-2 text-muted">Log in to browse events and manage your bookings.</p>
@@ -69,39 +126,7 @@ export function LoginPage() {
         </Alert>
       ) : null}
 
-      <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
-        {formError ? <Alert tone="error">{formError}</Alert> : null}
-        <TextField
-          ref={emailRef}
-          label="Email"
-          type="email"
-          name="email"
-          autoComplete="email"
-          inputMode="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          error={errors.email}
-        />
-        <PasswordField
-          ref={passwordRef}
-          label="Password"
-          name="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          error={errors.password}
-        />
-        <Button type="submit" className="w-full" disabled={pending}>
-          {pending ? (
-            <>
-              <Spinner />
-              Logging in…
-            </>
-          ) : (
-            'Log in'
-          )}
-        </Button>
-      </form>
+      <LoginForm key={endReason ?? 'idle'} login={login} />
 
       <p className="mt-6 text-center text-sm text-muted">
         New here?{' '}

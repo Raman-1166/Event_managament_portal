@@ -87,7 +87,7 @@ export function RegisterPage() {
       <PageHeading>Create your account</PageHeading>
       <p className="mt-2 text-muted">It takes less than a minute. No card needed.</p>
 
-      <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+      <form onSubmit={handleSubmit} noValidate autoComplete="off" className="mt-6 space-y-5">
         {formError ? <Alert tone="error">{formError}</Alert> : null}
         <TextField
           ref={nameRef}
@@ -105,7 +105,7 @@ export function RegisterPage() {
             label="Email"
             type="email"
             name="email"
-            autoComplete="email"
+            autoComplete="off"
             inputMode="email"
             value={values.email}
             onChange={update('email')}

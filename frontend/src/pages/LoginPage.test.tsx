@@ -165,6 +165,37 @@ describe('LoginPage', () => {
     expect(document.title).toBe('Log in · Marquee');
   });
 
+  it('leaves email and password empty with autofill disabled when returning after logout', async () => {
+    const token = makeToken(asha);
+    mockLogin(() => HttpResponse.json({ token, user: asha }));
+    mockEmptyLists();
+    server.use(http.post(`${API}/auth/logout`, () => new HttpResponse(null, { status: 204 })));
+
+    const { user, location } = renderApp('/login');
+    await user.type(screen.getByLabelText('Email'), 'asha@example.com');
+    await user.type(screen.getByLabelText('Password'), 'correct-horse');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: /what.s on/i }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Log out' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Welcome back' }),
+    ).toBeInTheDocument();
+    expect(location().pathname).toBe('/login');
+
+    const emailInput = screen.getByLabelText('Email');
+    const passwordInput = screen.getByLabelText('Password');
+    expect(emailInput).toHaveValue('');
+    expect(passwordInput).toHaveValue('');
+    expect(emailInput).toHaveAttribute('autocomplete', 'off');
+    expect(passwordInput).toHaveAttribute('autocomplete', 'new-password');
+    expect(emailInput.closest('form')).toHaveAttribute('autocomplete', 'off');
+  });
+
   it('has no axe violations', async () => {
     renderApp('/login');
     await expectNoAxeViolations();
