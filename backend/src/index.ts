@@ -1,13 +1,6 @@
-import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { createApp } from './app';
 
-let cachedApp: Express | undefined;
-
-const app = express();
-app.disable('x-powered-by');
-app.use((req: Request, res: Response, next: NextFunction) => {
-  cachedApp ??= createApp();
-  cachedApp(req, res, next);
-});
+// Instantiate at module scope so express-rate-limit initializes outside request dispatch.
+const app = createApp();
 
 export default app;
