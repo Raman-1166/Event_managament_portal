@@ -1,6 +1,21 @@
 import { z } from 'zod';
+import {
+  DEFAULT_CURRENCY,
+  DEFAULT_EVENT_STATUS,
+  MAX_EVENT_CAPACITY,
+  MAX_EVENT_CODE_LENGTH,
+  MAX_EVENT_NAME_LENGTH,
+  MAX_EVENT_VENUE_LENGTH,
+  MAX_INT32,
+  SUPPORTED_CURRENCIES,
+} from '../config/eventRules';
 import { EVENT_CATEGORIES } from '../types/domain';
 import { positiveIntField } from './commonSchemas';
+import {
+  creatableEventStatusSchema,
+  eventDescriptionSchema,
+  eventImageUrlSchema,
+} from './eventFieldSchemas';
 
 function emptyToUndefined(value: unknown): unknown {
   if (typeof value === 'string' && value.trim() === '') {
@@ -25,25 +40,56 @@ const categorySchema = z.enum(EVENT_CATEGORIES, {
 });
 
 export const createEventSchema = z.object({
-  code: z.string().trim().min(1, 'Event code is required').max(50, 'Event code is too long'),
-  name: z.string().trim().min(1, 'Event name is required').max(150, 'Event name is too long'),
-  venue: z.string().trim().min(1, 'Venue is required').max(150, 'Venue is too long'),
+  code: z
+    .string()
+    .trim()
+    .min(1, 'Event code is required')
+    .max(MAX_EVENT_CODE_LENGTH, `code must be at most ${MAX_EVENT_CODE_LENGTH} characters`),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Event name is required')
+    .max(MAX_EVENT_NAME_LENGTH, `name must be at most ${MAX_EVENT_NAME_LENGTH} characters`),
+  venue: z
+    .string()
+    .trim()
+    .min(1, 'Venue is required')
+    .max(MAX_EVENT_VENUE_LENGTH, `venue must be at most ${MAX_EVENT_VENUE_LENGTH} characters`),
   category: categorySchema,
   dateTime: isoDateSchema,
   ticketPrice: z
     .number()
     .int('Ticket price must be an integer')
-    .min(0, 'Ticket price must be >= 0'),
+    .min(0, 'Ticket price must be >= 0')
+    .max(MAX_INT32, 'Ticket price exceeds maximum supported value'),
   seatsAvailable: z
     .number()
     .int('Seats available must be an integer')
-    .min(0, 'Seats available must be >= 0'),
+    .min(0, 'Seats available must be >= 0')
+    .max(MAX_EVENT_CAPACITY, `Seats available must be at most ${MAX_EVENT_CAPACITY}`),
+  currency: z.enum(SUPPORTED_CURRENCIES).default(DEFAULT_CURRENCY),
+  description: eventDescriptionSchema.optional(),
+  imageUrl: eventImageUrlSchema.optional(),
+  status: creatableEventStatusSchema.default(DEFAULT_EVENT_STATUS),
 });
 
-export const updateEventSchema = createEventSchema.partial();
+export const updateEventSchema = createEventSchema
+  .omit({ seatsAvailable: true, currency: true, status: true })
+  .extend({
+    currency: z.enum(SUPPORTED_CURRENCIES),
+    totalSeats: z
+      .number()
+      .int('Total seats must be an integer')
+      .min(0, 'Total seats must be >= 0')
+      .max(MAX_EVENT_CAPACITY, `Total seats must be at most ${MAX_EVENT_CAPACITY}`),
+  })
+  .partial();
 
 export const addSeatsSchema = z.object({
-  seats: positiveIntField('seats'),
+  seats: positiveIntField('seats').max(
+    MAX_EVENT_CAPACITY,
+    `seats must be at most ${MAX_EVENT_CAPACITY}`,
+  ),
 });
 
 const optionalQueryString = z.preprocess(emptyToUndefined, z.string().trim().optional());

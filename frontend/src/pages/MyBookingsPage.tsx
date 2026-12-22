@@ -1,119 +1,205 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Ticket } from 'lucide-react';
-import { bookingsApi } from '../api/bookingsApi';
-import { getApiErrorMessage } from '../api/client';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router';
+import { cancelBooking, getMyBookings } from '../api/bookings';
+import { toApiError } from '../api/errors';
+import type { MyBookingDto } from '../api/types';
 import { BookingCard } from '../components/BookingCard';
-import { ConfirmDialog } from '../components/ConfirmDialog';
-import { useToast } from '../context/useToast';
-import type { BookingWithEvent } from '../types/api';
+import { EmptyState } from '../components/EmptyState';
+import { Icon } from '../components/Icon';
+import { PageHeading } from '../components/PageHeading';
+import { Alert } from '../components/ui/Alert';
+import { Button, ButtonLink } from '../components/ui/Button';
+import { partitionBookings } from '../lib/booking';
+import { useNow } from '../lib/clock';
+import { humanizeTimestamps, pluralize } from '../lib/format';
+import { usePageTitle } from '../lib/usePageTitle';
+import { useQuery } from '../lib/useQuery';
+
+const HASH_PREFIX = '#booking-';
 
 export function MyBookingsPage() {
-  const { showToast } = useToast();
-  const [bookings, setBookings] = useState<BookingWithEvent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<BookingWithEvent | null>(null);
-  const [cancelling, setCancelling] = useState(false);
+  usePageTitle('My bookings');
+  const now = useNow();
+  const { hash } = useLocation();
+  const highlightId = hash.startsWith(HASH_PREFIX)
+    ? decodeURIComponent(hash.slice(HASH_PREFIX.length))
+    : null;
+  const upcomingId = useId();
+  const historyId = useId();
 
-  const loadBookings = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await bookingsApi.listMine();
-      setBookings(data);
-    } catch (err) {
-      setError(getApiErrorMessage(err, 'Failed to load your bookings'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const { data, error, reload, setData } = useQuery('bookings:me', (signal) =>
+    getMyBookings(signal),
+  );
+
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<{ id: string; message: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  const focusedHighlight = useRef<string | null>(null);
 
   useEffect(() => {
-    void loadBookings();
-  }, [loadBookings]);
+    if (notice) noticeRef.current?.focus();
+  }, [notice]);
 
-  const handleConfirmCancel = async () => {
-    if (!cancelTarget) {
-      return;
+  // Coming from a booking confirmation: bring that booking into view once the list has loaded.
+  useEffect(() => {
+    if (!data || !highlightId || focusedHighlight.current === highlightId) return;
+    const card = document.getElementById(`booking-${highlightId}`);
+    if (card) {
+      focusedHighlight.current = highlightId;
+      card.focus();
     }
-    setCancelling(true);
+  }, [data, highlightId]);
+
+  function askCancel(id: string) {
+    setConfirmingId(id);
+    setCancelError(null);
+    setNotice(null);
+  }
+
+  async function confirmCancel(booking: MyBookingDto) {
+    if (pendingId) return;
+    setPendingId(booking.id);
+    setCancelError(null);
     try {
-      const updated = await bookingsApi.cancel(cancelTarget.id);
-      setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-      showToast('Booking cancelled and seats returned.', 'success');
-      setCancelTarget(null);
+      const updated = await cancelBooking(booking.id);
+      setData((list) =>
+        list.map((b) =>
+          b.id === booking.id
+            ? {
+                ...b,
+                status: updated.status,
+                cancelledAt: updated.cancelledAt,
+                cancellableUntil: null,
+              }
+            : b,
+        ),
+      );
+      setConfirmingId(null);
+      setNotice(
+        `Booking cancelled. ${pluralize(booking.tickets, 'seat')} ${booking.tickets === 1 ? 'was' : 'were'} released.`,
+      );
     } catch (err) {
-      showToast(getApiErrorMessage(err, 'Unable to cancel booking'), 'error');
+      // The server has the final word (deadline passed, already cancelled…): show why and refresh.
+      setConfirmingId(null);
+      setCancelError({ id: booking.id, message: humanizeTimestamps(toApiError(err).message) });
+      reload();
     } finally {
-      setCancelling(false);
+      setPendingId(null);
     }
-  };
+  }
+
+  const { upcoming, history } = data ? partitionBookings(data, now) : { upcoming: [], history: [] };
+
+  const renderCard = (booking: MyBookingDto) => (
+    <li key={booking.id}>
+      <BookingCard
+        booking={booking}
+        now={now}
+        highlighted={booking.id === highlightId}
+        confirming={confirmingId === booking.id}
+        pending={pendingId === booking.id}
+        error={cancelError?.id === booking.id ? cancelError.message : null}
+        onAskCancel={() => askCancel(booking.id)}
+        onKeep={() => setConfirmingId(null)}
+        onConfirm={() => void confirmCancel(booking)}
+      />
+    </li>
+  );
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold tracking-tight text-white">My Bookings</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Review your confirmed and cancelled reservations. Future confirmed bookings can be
-          cancelled before start time.
-        </p>
-      </div>
+    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+      <PageHeading>My bookings</PageHeading>
+      <p className="mt-2 text-muted">
+        Your tickets in one place. Cancel for free until the deadline shown on each booking.
+      </p>
 
-      {error && (
-        <div
-          role="alert"
-          className="mb-6 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200"
-        >
-          {error}
-        </div>
-      )}
+      {notice ? (
+        <Alert tone="success" live={false} messageRef={noticeRef} className="mt-6">
+          {notice}
+        </Alert>
+      ) : null}
 
-      {loading ? (
-        <div aria-label="Loading bookings" className="space-y-4">
-          {[1, 2, 3].map((n) => (
-            <div
-              key={n}
-              className="h-36 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/60 p-5"
-            />
-          ))}
-        </div>
-      ) : bookings.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center">
-          <Ticket className="h-12 w-12 text-slate-500" aria-hidden="true" />
-          <h2 className="mt-3 text-lg font-semibold text-white">No bookings yet</h2>
-          <p className="mt-1 max-w-md text-sm text-slate-400">
-            Explore upcoming events and book your first tickets in seconds.
-          </p>
-          <Link
-            to="/events"
-            className="mt-5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-500"
+      <div className="mt-8">
+        {!data && error ? (
+          <Alert
+            tone="error"
+            title="We couldn’t load your bookings"
+            action={
+              <Button variant="secondary" size="sm" onClick={reload}>
+                <Icon name="refresh" className="size-4" />
+                Try again
+              </Button>
+            }
           >
-            Browse Events
-          </Link>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {bookings.map((booking) => (
-            <BookingCard key={booking.id} booking={booking} onRequestCancel={setCancelTarget} />
-          ))}
-        </div>
-      )}
+            {error.message}
+          </Alert>
+        ) : !data ? (
+          <div aria-hidden="true" className="space-y-4">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="h-40 rounded-card border border-line bg-surface motion-safe:animate-pulse"
+              />
+            ))}
+          </div>
+        ) : data.length === 0 ? (
+          <EmptyState
+            icon="ticket"
+            title="No bookings yet"
+            action={<ButtonLink to="/">Browse events</ButtonLink>}
+          >
+            When you book tickets, they’ll appear here with everything you need for the day.
+          </EmptyState>
+        ) : (
+          <>
+            {error ? (
+              <Alert
+                tone="warning"
+                className="mb-6"
+                title="We couldn’t refresh your bookings"
+                action={
+                  <Button variant="secondary" size="sm" onClick={reload}>
+                    Try again
+                  </Button>
+                }
+              >
+                {error.message}
+              </Alert>
+            ) : null}
 
-      <ConfirmDialog
-        open={Boolean(cancelTarget)}
-        title="Cancel booking?"
-        description={
-          cancelTarget
-            ? `Are you sure you want to cancel your ${cancelTarget.tickets} ticket(s) for "${cancelTarget.event.name}"?`
-            : ''
-        }
-        confirmLabel="Yes, cancel booking"
-        cancelLabel="Keep booking"
-        loading={cancelling}
-        onConfirm={handleConfirmCancel}
-        onCancel={() => !cancelling && setCancelTarget(null)}
-      />
-    </main>
+            <section aria-labelledby={upcomingId}>
+              <h2 id={upcomingId} className="font-display text-2xl font-semibold text-ink">
+                Upcoming <span className="text-lg font-normal text-muted">({upcoming.length})</span>
+              </h2>
+              {upcoming.length > 0 ? (
+                <ul className="mt-4 space-y-4">{upcoming.map(renderCard)}</ul>
+              ) : (
+                <p className="mt-3 text-muted">
+                  No upcoming bookings.{' '}
+                  <Link
+                    to="/"
+                    className="font-semibold text-accent-ink underline underline-offset-4"
+                  >
+                    Find something to see
+                  </Link>
+                </p>
+              )}
+            </section>
+
+            {history.length > 0 ? (
+              <section aria-labelledby={historyId} className="mt-12">
+                <h2 id={historyId} className="font-display text-2xl font-semibold text-ink">
+                  Past &amp; cancelled{' '}
+                  <span className="text-lg font-normal text-muted">({history.length})</span>
+                </h2>
+                <ul className="mt-4 space-y-4">{history.map(renderCard)}</ul>
+              </section>
+            ) : null}
+          </>
+        )}
+      </div>
+    </div>
   );
 }

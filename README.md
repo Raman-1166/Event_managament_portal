@@ -21,17 +21,18 @@ A full-stack **Event Ticket Booking System** built using strict **Test-Driven De
 ### Backend (`/backend`)
 
 - **Runtime & Framework**: Node.js, TypeScript, Express
+- **Security & Hardening**: `helmet` (CSP + security headers), `express-rate-limit` (auth rate limiting), `bcrypt` v6, `zod`
 - **ORM & Database**: Prisma ORM (`@prisma/client`), SQLite file DB (`dev.db` / `test.db`) with PostgreSQL-compatible column types
-- **Auth & Validation**: `jsonwebtoken` (JWT), `bcrypt`, `zod`
+- **Auth & Validation**: `jsonwebtoken` (JWT with `jti` + server-side revocation via `RevokedToken`), `bcrypt`, `zod`
 - **API Docs**: OpenAPI 3.0.3 JSON (`/api/openapi.json`) + Swagger UI (`/api/docs`)
 - **Testing & Coverage**: Vitest, Supertest, `@vitest/coverage-v8`
 - **Tooling**: ESLint, Prettier, `tsx`
 
-### Frontend (`/frontend`)
+### Frontend (`/frontend` — "The Marquee")
 
-- **Framework & Styling**: React 19, TypeScript, Vite, Tailwind CSS v4
-- **Routing & HTTP**: React Router v7, Axios (JWT request interceptor + `401` auto-logout response interceptor), Lucide Icons
-- **Testing**: Vitest, React Testing Library, `@testing-library/user-event`, `jsdom`
+- **Framework & Styling**: React 19, TypeScript, Vite 8, Tailwind CSS v4 (self-hosted Fraunces & Inter fonts, System/Light/Dark theme)
+- **Routing & HTTP**: React Router v7, Axios (`Idempotency-Key` booking retries, `401` auto-logout, 15 s timeout), Lucide Icons
+- **Testing**: Vitest 5, React Testing Library, MSW 3, `axe-core`, `jsdom`
 
 ---
 
@@ -109,6 +110,13 @@ event-ticket-booking-system/
 │   │   └── utils/
 │   └── .env.example
 ├── docs/
+│   ├── audit/
+│   │   ├── AUDIT_REPORT.md
+│   │   ├── PHASE1_REPORT.md
+│   │   ├── PHASE2_REPORT.md
+│   │   ├── PHASE3_REPORT.md
+│   │   ├── PHASE3_DELIVERY2_REPORT.md
+│   │   └── PHASE4_REPORT.md
 │   └── screenshots/
 ├── prompts/
 │   └── README.md
@@ -129,14 +137,19 @@ event-ticket-booking-system/
 | `JWT_EXPIRES_IN` | JWT expiration duration                                     | `"1d"`                           |
 | `ADMIN_EMAIL`    | Admin email created/updated by `npm run seed`               | `"admin@example.com"`            |
 | `ADMIN_PASSWORD` | Admin password hashed by `npm run seed`                     | `"AdminPassword123!"`            |
-| `ADMIN_NAME`     | Optional display name for seeded admin                      | `"System Admin"`                 |
-| `CORS_ORIGIN`    | Allowed frontend origin for CORS                            | `"http://localhost:5173"`        |
+| `ADMIN_NAME`                | Optional display name for seeded admin                      | `"System Admin"`                 |
+| `CORS_ORIGIN`               | Allowed frontend origin for CORS                            | `"http://localhost:5173"`        |
+| `TRUST_PROXY`               | Reverse-proxy hops to trust for per-IP rate limiting (`0`)  | `1`                              |
+| `CANCELLATION_CUTOFF_HOURS` | Hours before event start when cancellation closes (`0-720`) | `24`                             |
 
 ### Frontend (`frontend/.env` — see `frontend/.env.example`)
 
-| Variable       | Description                       | Example                     |
-| -------------- | --------------------------------- | --------------------------- |
-| `VITE_API_URL` | Base URL for backend API requests | `http://localhost:4000/api` |
+| Variable               | Description                                     | Example                 |
+| ---------------------- | ----------------------------------------------- | ----------------------- |
+| `VITE_API_BASE_URL`    | Base URL for API requests (`VITE_*` is public)  | `/api`                  |
+| `VITE_APP_NAME`        | Product name shown in header and page titles    | `Marquee`               |
+| `VITE_EVENT_TIME_ZONE` | IANA time zone used for event date/time display | `Asia/Kolkata`          |
+| `API_PROXY_TARGET`     | Vite dev/preview proxy target for `/api`        | `http://localhost:4000` |
 
 ---
 
@@ -197,22 +210,42 @@ The seed script is idempotent—running it again updates the admin credentials a
 
 ## API Reference (Base Path: `/api`)
 
-| Method   | Endpoint                    | Auth / Role   | Request Body / Query Params                                              | Success Response                   |
-| -------- | --------------------------- | ------------- | ------------------------------------------------------------------------ | ---------------------------------- |
-| `GET`    | `/api/health`               | Public        | —                                                                        | `200 { "status": "ok" }`           |
-| `GET`    | `/api/openapi.json`         | Public        | —                                                                        | `200` OpenAPI 3.0.3 JSON           |
-| `GET`    | `/api/docs`                 | Public        | —                                                                        | `200` Swagger UI HTML              |
-| `POST`   | `/api/auth/register`        | Public        | `{ name, email, password }`                                              | `201 { token, user }`              |
-| `POST`   | `/api/auth/login`           | Public        | `{ email, password }`                                                    | `200 { token, user }`              |
-| `GET`    | `/api/events`               | JWT           | —                                                                        | `200 Event[]` (upcoming only, asc) |
-| `GET`    | `/api/events/search`        | JWT           | `?name&venue&category&dateFrom&dateTo&minPrice&maxPrice`                 | `200 Event[]` (sorted asc)         |
-| `POST`   | `/api/events`               | JWT + `ADMIN` | `{ code, name, venue, category, dateTime, ticketPrice, seatsAvailable }` | `201 Event`                        |
-| `PUT`    | `/api/events/:id`           | JWT + `ADMIN` | Partial or full event fields                                             | `200 Event`                        |
-| `DELETE` | `/api/events/:id`           | JWT + `ADMIN` | —                                                                        | `204` (`409` if bookings exist)    |
-| `POST`   | `/api/events/:id/add-seats` | JWT + `ADMIN` | `{ seats }` (integer `>= 1`)                                             | `200 Event`                        |
-| `POST`   | `/api/events/:id/book`      | JWT           | `{ tickets }` (integer `>= 1`)                                           | `201 Booking`                      |
-| `GET`    | `/api/bookings/me`          | JWT           | —                                                                        | `200 BookingWithEvent[]`           |
-| `POST`   | `/api/bookings/:id/cancel`  | JWT (owner)   | —                                                                        | `200 BookingWithEvent`             |
+| Method   | Endpoint                    | Auth / Role                 | Request Body / Query Params                                                    | Success Response                                       |
+| -------- | --------------------------- | --------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `GET`    | `/api/health`               | Public                      | —                                                                              | `200 { "status": "ok" }`                               |
+| `GET`    | `/api/openapi.json`         | Public                      | —                                                                              | `200` OpenAPI 3.0.3 JSON                               |
+| `GET`    | `/api/docs`                 | Public                      | —                                                                              | `200` Swagger UI HTML                                  |
+| `POST`   | `/api/auth/register`        | Public                      | `{ name, email, password }`                                                    | `201 { token, user }`                                  |
+| `POST`   | `/api/auth/login`           | Public                      | `{ email, password }`                                                          | `200 { token, user }`                                  |
+| `POST`   | `/api/auth/logout`          | JWT                         | —                                                                              | `204` (revokes current token)                          |
+| `GET`    | `/api/events`               | JWT                         | `?page&pageSize&sort&status&owner`                                             | `200 Event[]` (`X-Total-Count` / `Link` headers)       |
+| `GET`    | `/api/events/search`        | JWT                         | `?name&venue&category&dateFrom&dateTo&minPrice&maxPrice&when&sort&status&owner&page&pageSize` | `200 Event[]` (`X-Total-Count` / `Link` headers) |
+| `GET`    | `/api/events/:id`           | JWT                         | —                                                                              | `200 Event` (`404` for unauthorized drafts)            |
+| `POST`   | `/api/events`               | JWT + `ADMIN`/`ORGANIZER`   | `{ code, name, venue, category, dateTime, ticketPrice, seatsAvailable, ... }`  | `201 Event`                                            |
+| `PUT`    | `/api/events/:id`           | JWT + `ADMIN`/owner         | Partial fields (`totalSeats`, no `seatsAvailable`/`status`); optional `If-Match` | `200 Event` (`412` on version mismatch)                |
+| `PUT`    | `/api/events/:id/status`    | JWT + `ADMIN`/owner         | `{ status }` (`DRAFT` \| `PUBLISHED` \| `COMPLETED`); optional `If-Match`      | `200 Event`                                            |
+| `PUT`    | `/api/events/:id/owner`     | JWT + `ADMIN`               | `{ ownerId }` (`userId` \| `null`); optional `If-Match`                        | `200 Event`                                            |
+| `DELETE` | `/api/events/:id`           | JWT + `ADMIN`/owner         | Optional `If-Match`                                                            | `204` (`409 EVENT_HAS_BOOKINGS` if bookings exist)     |
+| `POST`   | `/api/events/:id/add-seats` | JWT + `ADMIN`/owner         | `{ seats }` (integer `>= 1`); optional `If-Match`                              | `200 Event`                                            |
+| `POST`   | `/api/events/:id/book`      | JWT                         | `{ tickets }` (`1-10`); optional `Idempotency-Key` header                      | `201 Booking` (`Idempotent-Replayed: true` on replay)  |
+| `GET`    | `/api/bookings/me`          | JWT                         | —                                                                              | `200 BookingListItem[]` (includes `cancellableUntil`)   |
+| `POST`   | `/api/bookings/:id/cancel`  | JWT (owner)                 | —                                                                              | `200 BookingWithEvent`                                 |
+| `GET`    | `/api/users`                | JWT + `ADMIN`               | `?role&q&page&pageSize`                                                        | `200 UserSummary[]` (`X-Total-Count` / `Link` headers) |
+| `PUT`    | `/api/users/:id/role`       | JWT + `ADMIN`               | `{ role }` (`USER` \| `ORGANIZER` \| `ADMIN`)                                  | `200 UserSummary`                                      |
+| `GET`    | `/api/audit-logs`           | JWT + `ADMIN`/`ORGANIZER`   | `?action&entityType&entityId&actorId&from&to&page&pageSize`                    | `200 AuditLog[]` (`X-Total-Count` / `Link` headers)    |
+
+---
+
+## Audit & Phase Upgrade Reports
+
+Detailed verification and implementation reports for the Phase 0–4 upgrades live under `docs/audit/`:
+
+- [Audit Report (Phase 0 Hardening)](docs/audit/AUDIT_REPORT.md)
+- [Phase 1 Report (Capacity, Currency, Pagination, Logout, Timing-Safe Login)](docs/audit/PHASE1_REPORT.md)
+- [Phase 2 Report (Details, Sort, Idempotency-Key, Cutoff, Status Lifecycle)](docs/audit/PHASE2_REPORT.md)
+- [Phase 3 Report — Delivery 1 ("The Marquee" Guest UI)](docs/audit/PHASE3_REPORT.md)
+- [Phase 3 Report — Delivery 2 (Admin UI)](docs/audit/PHASE3_DELIVERY2_REPORT.md)
+- [Phase 4 Report — Delivery 1 (Organizer Role, Audit Logs, Optimistic Versioning)](docs/audit/PHASE4_REPORT.md)
 
 ---
 
@@ -244,113 +277,17 @@ npm run build         # Production Vite bundle build
 
 ## Test Report
 
-### Backend Test & Coverage Output (`cd backend && npm run test:coverage`)
+### Backend (`cd backend && npm test`)
 
-```text
-> event-ticket-booking-backend@1.0.0 test:coverage
-> vitest run --coverage
+- **Test Files**: 47 passed (unit, integration, hardening, Phase 1, Phase 2, Phase 4, and migration suites)
+- **Tests**: 472 passed
+- **Checks**: `npm run typecheck`, `npm run lint`, and `npm run build` pass with 0 errors; `prisma migrate diff` reports 0 schema drift across all 5 migrations.
 
+### Frontend (`cd frontend && npm test`)
 
- RUN  v5.1.2 C:/Users/Raman Chourasiya/.gemini/antigravity/scratch/event-ticket-booking-system/backend
-      Coverage enabled with v8
-
-Environment variables loaded from .env
-Prisma schema loaded from prisma\schema.prisma
-Datasource "db": SQLite database "test.db" at "file:./test.db"
-
-1 migration found in prisma/migrations
-
-
-No pending migrations to apply.
- ✓ tests/integration/bookingAndSeats.test.ts (10 tests) 2556ms
-   ✓ Booking & Add-Seats API (/api/events/:id/book & /add-seats) (10)
-     ✓ POST /api/events/:id/book (6)
-       ✓ returns 404 when event does not exist 313ms
-       ✓ prevents overselling when parallel booking requests race for the last seats 569ms
- ✓ tests/integration/auth.test.ts (8 tests) 880ms
- ✓ tests/integration/eventsCrud.test.ts (11 tests) 1103ms
- ✓ tests/integration/bookingsMeAndCancel.test.ts (9 tests) 1562ms
- ✓ tests/integration/eventsSearch.test.ts (8 tests) 886ms
- ✓ tests/integration/seed.test.ts (3 tests) 443ms
- ✓ tests/integration/hardening.test.ts (5 tests) 232ms
- ✓ tests/unit/authMiddleware.test.ts (8 tests) 61ms
- ✓ tests/unit/utilsAndErrors.test.ts (4 tests) 33ms
- ✓ tests/unit/authService.test.ts (5 tests) 20ms
- ✓ tests/unit/eventService.test.ts (13 tests) 12ms
- ✓ tests/unit/bookingService.test.ts (6 tests) 8ms
-
- Test Files  12 passed (12)
-      Tests  90 passed (90)
-   Start at  17:26:45
-   Duration  27.17s (import 46%, tests 46%, transform 4%, worker 4%, setup 1%)
-
- % Coverage report from v8
--------------------|---------|----------|---------|---------|-------------------
-File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s
--------------------|---------|----------|---------|---------|-------------------
-All files          |   98.28 |    91.77 |   99.03 |   98.27 |
- src               |     100 |      100 |     100 |     100 |
-  app.ts           |     100 |      100 |     100 |     100 |
- src/config        |     100 |       50 |     100 |     100 |
-  env.ts           |     100 |       50 |     100 |     100 | 14-17
-  prisma.ts        |     100 |      100 |     100 |     100 |
- src/controllers   |     100 |      100 |     100 |     100 |
-  ...Controller.ts |     100 |      100 |     100 |     100 |
-  ...Controller.ts |     100 |      100 |     100 |     100 |
-  ...Controller.ts |     100 |      100 |     100 |     100 |
- src/docs          |     100 |      100 |     100 |     100 |
-  openApiSpec.ts   |     100 |      100 |     100 |     100 |
- src/errors        |     100 |      100 |     100 |     100 |
-  AppError.ts      |     100 |      100 |     100 |     100 |
- src/middleware    |   97.72 |    93.33 |     100 |   97.67 |
-  ...Middleware.ts |   96.42 |       95 |     100 |   96.42 | 34
-  errorHandler.ts  |     100 |       90 |     100 |     100 | 53
- src/repositories  |   96.49 |    91.17 |   95.83 |   96.49 |
-  ...Repository.ts |   96.87 |    93.75 |     100 |   96.87 | 171
-  ...Repository.ts |     100 |    88.88 |     100 |     100 | 56-57
-  ...Repository.ts |      75 |      100 |      75 |      75 | 34
- src/routes        |     100 |      100 |     100 |     100 |
-  authRoutes.ts    |     100 |      100 |     100 |     100 |
-  bookingRoutes.ts |     100 |      100 |     100 |     100 |
-  docsRoutes.ts    |     100 |      100 |     100 |     100 |
-  eventRoutes.ts   |     100 |      100 |     100 |     100 |
- src/services      |     100 |      100 |     100 |     100 |
-  authService.ts   |     100 |      100 |     100 |     100 |
-  ...ingService.ts |     100 |      100 |     100 |     100 |
-  eventService.ts  |     100 |      100 |     100 |     100 |
- src/utils         |    97.5 |    92.85 |     100 |   97.43 |
-  clock.ts         |     100 |      100 |     100 |     100 |
-  ...ransaction.ts |   92.85 |    92.85 |     100 |    92.3 | 3
-  requestParams.ts |     100 |      100 |     100 |     100 |
-  seed.ts          |     100 |     87.5 |     100 |     100 | 87
- src/validation    |   92.59 |       90 |     100 |   92.59 |
-  ...ingSchemas.ts |     100 |      100 |     100 |     100 |
-  commonSchemas.ts |     100 |      100 |     100 |     100 |
-  eventSchemas.ts  |      92 |       90 |     100 |      92 | 7,58
--------------------|---------|----------|---------|---------|-------------------
-```
-
-### Frontend Test Output (`cd frontend && npm test`)
-
-```text
-> event-ticket-booking-frontend@1.0.0 test
-> vitest run
-
-
- RUN  v5.1.2 C:/Users/Raman Chourasiya/.gemini/antigravity/scratch/event-ticket-booking-system/frontend
-
- ✓ src/test/EventCard.test.tsx (3 tests) 574ms
- ✓ src/test/MyBookingsPage.test.tsx (2 tests) 531ms
- ✓ src/test/BookingModal.test.tsx (3 tests) 707ms
- ✓ src/test/EventsDashboardAndAuth.test.tsx (2 tests) 1476ms
- ✓ src/test/LoginPage.test.tsx (3 tests) 1562ms
- ✓ src/test/AdminPage.test.tsx (1 test) 1769ms
-
- Test Files  6 passed (6)
-      Tests  14 passed (14)
-   Start at  17:27:14
-   Duration  9.83s (environment 48%, setup 18%, import 18%, tests 13%, transform 2%, worker 1%)
-```
+- **Test Files**: 21 passed
+- **Tests**: 207 passed (including `axe-core` accessibility checks and `ORGANIZER` session persistence)
+- **Checks**: `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm run build` pass with 0 errors.
 
 ---
 

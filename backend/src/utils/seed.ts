@@ -122,6 +122,7 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig) {
         dateTime,
         ticketPrice: sample.ticketPrice,
         seatsAvailable: sample.seatsAvailable,
+        totalSeats: sample.seatsAvailable,
       },
     });
     events.push(event);

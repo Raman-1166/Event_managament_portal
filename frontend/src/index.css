@@ -1,1 +1,174 @@
 @import 'tailwindcss';
+
+/*
+ * "The Marquee" design tokens. Every text/background pair was checked against WCAG 2.2 AA
+ * (≥4.5:1 for text, ≥3:1 for borders and focus rings): see PHASE3_REPORT.md.
+ * The brand accent (#D6482B light / #E8603F dark) is decorative only: it never sits behind or as small text.
+ */
+:root {
+  color-scheme: light;
+  --mq-bg: #faf7f2;
+  --mq-surface: #ffffff;
+  --mq-sunken: #f3eee6;
+  --mq-ink: #1f1b18;
+  --mq-muted: #675e55;
+  --mq-line: #e6ded3;
+  --mq-field: #8c8278;
+  --mq-accent: #d6482b;
+  --mq-accent-ink: #b23a20;
+  --mq-accent-soft: #fbe7e0;
+  --mq-primary: #b93a1f;
+  --mq-primary-hover: #a3321a;
+  --mq-on-primary: #ffffff;
+  --mq-success: #2b7148;
+  --mq-success-soft: #e2f1e7;
+  --mq-warning: #8a5300;
+  --mq-warning-soft: #fbefd9;
+  --mq-danger: #b3261e;
+  --mq-danger-soft: #fce8e5;
+  --mq-danger-strong: #b3261e;
+  --mq-danger-strong-hover: #9c2019;
+  --mq-on-danger: #ffffff;
+  --mq-shadow-rgb: 31 27 24;
+}
+
+/* Dark tokens, twice: for "system" (no data-theme) when the OS is dark, and for an explicit choice. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --mq-bg: #171412;
+    --mq-surface: #211d1a;
+    --mq-sunken: #2a2521;
+    --mq-ink: #f3ede5;
+    --mq-muted: #b4a99d;
+    --mq-line: #3a332d;
+    --mq-field: #857a6f;
+    --mq-accent: #e8603f;
+    --mq-accent-ink: #f28b6e;
+    --mq-accent-soft: #3a2119;
+    --mq-primary: #f28b6e;
+    --mq-primary-hover: #f5a08a;
+    --mq-on-primary: #171412;
+    --mq-success: #7ccb98;
+    --mq-success-soft: #1c3325;
+    --mq-warning: #e6b45e;
+    --mq-warning-soft: #382b14;
+    --mq-danger: #ff8a7d;
+    --mq-danger-soft: #3d1e1b;
+    --mq-danger-strong: #ff8a7d;
+    --mq-danger-strong-hover: #ffa398;
+    --mq-on-danger: #171412;
+    --mq-shadow-rgb: 0 0 0;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --mq-bg: #171412;
+  --mq-surface: #211d1a;
+  --mq-sunken: #2a2521;
+  --mq-ink: #f3ede5;
+  --mq-muted: #b4a99d;
+  --mq-line: #3a332d;
+  --mq-field: #857a6f;
+  --mq-accent: #e8603f;
+  --mq-accent-ink: #f28b6e;
+  --mq-accent-soft: #3a2119;
+  --mq-primary: #f28b6e;
+  --mq-primary-hover: #f5a08a;
+  --mq-on-primary: #171412;
+  --mq-success: #7ccb98;
+  --mq-success-soft: #1c3325;
+  --mq-warning: #e6b45e;
+  --mq-warning-soft: #382b14;
+  --mq-danger: #ff8a7d;
+  --mq-danger-soft: #3d1e1b;
+  --mq-danger-strong: #ff8a7d;
+  --mq-danger-strong-hover: #ffa398;
+  --mq-on-danger: #171412;
+  --mq-shadow-rgb: 0 0 0;
+}
+
+@theme inline {
+  --color-canvas: var(--mq-bg);
+  --color-surface: var(--mq-surface);
+  --color-sunken: var(--mq-sunken);
+  --color-ink: var(--mq-ink);
+  --color-muted: var(--mq-muted);
+  --color-line: var(--mq-line);
+  --color-line-strong: var(--mq-field);
+  --color-accent: var(--mq-accent);
+  --color-accent-ink: var(--mq-accent-ink);
+  --color-accent-soft: var(--mq-accent-soft);
+  --color-primary: var(--mq-primary);
+  --color-primary-hover: var(--mq-primary-hover);
+  --color-on-primary: var(--mq-on-primary);
+  --color-focus: var(--mq-accent-ink);
+  --color-success: var(--mq-success);
+  --color-success-soft: var(--mq-success-soft);
+  --color-warning: var(--mq-warning);
+  --color-warning-soft: var(--mq-warning-soft);
+  --color-danger: var(--mq-danger);
+  --color-danger-soft: var(--mq-danger-soft);
+  --color-danger-strong: var(--mq-danger-strong);
+  --color-danger-strong-hover: var(--mq-danger-strong-hover);
+  --color-on-danger: var(--mq-on-danger);
+
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Fraunces Variable', ui-serif, Georgia, 'Times New Roman', serif;
+
+  --radius-card: 16px;
+  --radius-control: 10px;
+
+  --shadow-card:
+    0 1px 2px rgb(var(--mq-shadow-rgb) / 0.06), 0 2px 8px rgb(var(--mq-shadow-rgb) / 0.04);
+  --shadow-card-hover:
+    0 4px 10px rgb(var(--mq-shadow-rgb) / 0.08), 0 16px 32px rgb(var(--mq-shadow-rgb) / 0.1);
+}
+
+@layer base {
+  html {
+    background-color: var(--mq-bg);
+    color: var(--mq-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    /* Focus and anchor scrolling stop below the sticky header (phones: two rows, 114px; sm+: 65px),
+       so a focused field is never hidden behind it (WCAG 2.2 SC 2.4.11). */
+    scroll-padding-top: 8rem;
+  }
+
+  @media (min-width: 40rem) {
+    html {
+      scroll-padding-top: 5.5rem;
+    }
+  }
+
+  body {
+    min-height: 100dvh;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--mq-accent) 28%, transparent);
+  }
+
+  /* Native date and time picker icons already follow the theme through `color-scheme` (set per theme
+     above). Never add filter: invert() here: on top of color-scheme: dark it turns the light icon
+     dark again, and it disappears on the dark field. */
+  input[type='date']::-webkit-calendar-picker-indicator,
+  input[type='time']::-webkit-calendar-picker-indicator {
+    opacity: 0.7;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

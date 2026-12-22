@@ -88,7 +88,7 @@ describe('Events CRUD API (/api/events)', () => {
         .send({ ...validEventPayload, name: 'Different Name' });
 
       expect(dupRes.status).toBe(409);
-      expect(dupRes.body.error.code).toBe('CONFLICT');
+      expect(dupRes.body.error.code).toBe('EVENT_CODE_TAKEN');
     });
 
     it('returns 400 VALIDATION_ERROR for negative price, decimal seats, invalid category, or bad date', async () => {
@@ -152,7 +152,7 @@ describe('Events CRUD API (/api/events)', () => {
         .send({ code: 'TECH-2027' });
 
       expect(res.status).toBe(409);
-      expect(res.body.error.code).toBe('CONFLICT');
+      expect(res.body.error.code).toBe('EVENT_CODE_TAKEN');
     });
 
     it('returns 404 NOT_FOUND when updating a non-existent event', async () => {
@@ -210,7 +210,7 @@ describe('Events CRUD API (/api/events)', () => {
         .set('Authorization', `Bearer ${adminToken}`);
 
       expect(delRes.status).toBe(409);
-      expect(delRes.body.error.code).toBe('CONFLICT');
+      expect(delRes.body.error.code).toBe('EVENT_HAS_BOOKINGS');
     });
   });
 });

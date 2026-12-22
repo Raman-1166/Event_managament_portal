@@ -11,17 +11,21 @@ export function createEventRouter(
 ): Router {
   const router = Router();
   const requireAdmin = requireRole('ADMIN');
+  const requireManager = requireRole('ADMIN', 'ORGANIZER');
 
   router.use(authenticate);
 
   router.get('/', asyncHandler(eventController.listUpcoming));
   // Register /search before /:id so Express does not match "search" as an event ID.
   router.get('/search', asyncHandler(eventController.search));
+  router.get('/:id', asyncHandler(eventController.getById));
 
-  router.post('/', requireAdmin, asyncHandler(eventController.create));
-  router.put('/:id', requireAdmin, asyncHandler(eventController.update));
-  router.delete('/:id', requireAdmin, asyncHandler(eventController.remove));
-  router.post('/:id/add-seats', requireAdmin, asyncHandler(eventController.addSeats));
+  router.post('/', requireManager, asyncHandler(eventController.create));
+  router.put('/:id', requireManager, asyncHandler(eventController.update));
+  router.delete('/:id', requireManager, asyncHandler(eventController.remove));
+  router.post('/:id/add-seats', requireManager, asyncHandler(eventController.addSeats));
+  router.put('/:id/status', requireManager, asyncHandler(eventController.setStatus));
+  router.put('/:id/owner', requireAdmin, asyncHandler(eventController.changeOwner));
   router.post('/:id/book', asyncHandler(bookingController.book));
 
   return router;

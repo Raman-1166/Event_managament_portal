@@ -6,7 +6,8 @@ dotenv.config();
 
 async function main(): Promise<void> {
   const result = await seedDatabase(prisma, {
-    adminEmail: process.env.ADMIN_EMAIL ?? '',
+    // Lower-case to match authController's email normalisation (otherwise the admin cannot log in).
+    adminEmail: (process.env.ADMIN_EMAIL ?? '').trim().toLowerCase(),
     adminPassword: process.env.ADMIN_PASSWORD ?? '',
     adminName: process.env.ADMIN_NAME,
   });

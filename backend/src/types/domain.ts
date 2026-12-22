@@ -1,4 +1,4 @@
-export const ROLES = ['USER', 'ADMIN'] as const;
+export const ROLES = ['USER', 'ORGANIZER', 'ADMIN'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const EVENT_CATEGORIES = ['concert', 'conference', 'sports', 'theatre'] as const;

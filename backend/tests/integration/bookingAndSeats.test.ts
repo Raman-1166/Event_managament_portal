@@ -35,6 +35,7 @@ describe('Booking & Add-Seats API (/api/events/:id/book & /add-seats)', () => {
         dateTime: new Date('2027-02-01T19:00:00.000Z'),
         ticketPrice: 2000,
         seatsAvailable: 5,
+        totalSeats: 5,
       },
     });
     futureEventId = futureEvent.id;
@@ -48,6 +49,7 @@ describe('Booking & Add-Seats API (/api/events/:id/book & /add-seats)', () => {
         dateTime: new Date('2026-12-01T19:00:00.000Z'),
         ticketPrice: 1500,
         seatsAvailable: 10,
+        totalSeats: 10,
       },
     });
     pastEventId = pastEvent.id;
@@ -61,6 +63,7 @@ describe('Booking & Add-Seats API (/api/events/:id/book & /add-seats)', () => {
         dateTime: FIXED_NOW,
         ticketPrice: 1000,
         seatsAvailable: 10,
+        totalSeats: 10,
       },
     });
     exactNowEventId = exactNowEvent.id;

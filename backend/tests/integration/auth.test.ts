@@ -57,7 +57,7 @@ describe('Auth API (/api/auth)', () => {
       expect(res.status).toBe(409);
       expect(res.body).toEqual({
         error: {
-          code: 'CONFLICT',
+          code: 'EMAIL_TAKEN',
           message: expect.any(String),
         },
       });
@@ -71,10 +71,11 @@ describe('Auth API (/api/auth)', () => {
       });
 
       expect(res.status).toBe(400);
-      expect(res.body).toEqual({
+      expect(res.body).toMatchObject({
         error: {
           code: 'VALIDATION_ERROR',
           message: expect.any(String),
+          details: expect.any(Array),
         },
       });
     });
@@ -146,10 +147,11 @@ describe('Auth API (/api/auth)', () => {
       });
 
       expect(res.status).toBe(400);
-      expect(res.body).toEqual({
+      expect(res.body).toMatchObject({
         error: {
           code: 'VALIDATION_ERROR',
           message: expect.any(String),
+          details: expect.any(Array),
         },
       });
     });

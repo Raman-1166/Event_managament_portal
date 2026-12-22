@@ -36,6 +36,7 @@ describe('My Bookings & Cancellation API (/api/bookings)', () => {
         dateTime: new Date('2027-03-01T19:00:00.000Z'),
         ticketPrice: 3000,
         seatsAvailable: 10,
+        totalSeats: 10,
       },
     });
     futureEventId = futureEvent.id;
@@ -49,6 +50,7 @@ describe('My Bookings & Cancellation API (/api/bookings)', () => {
         dateTime: new Date('2026-12-15T12:00:00.000Z'),
         ticketPrice: 2000,
         seatsAvailable: 5,
+        totalSeats: 5,
       },
     });
     pastEventId = pastEvent.id;
@@ -108,7 +110,7 @@ describe('My Bookings & Cancellation API (/api/bookings)', () => {
       expect(res.status).toBe(200);
       expect(res.body).toHaveLength(2);
       expect(res.body.map((b: { id: string }) => b.id)).toEqual([newer.id, older.id]);
-      expect(res.body[0].event).toEqual({
+      expect(res.body[0].event).toMatchObject({
         id: futureEventId,
         code: 'SHOW-2027',
         name: 'Symphony Gala',
@@ -116,6 +118,7 @@ describe('My Bookings & Cancellation API (/api/bookings)', () => {
         category: 'concert',
         dateTime: '2027-03-01T19:00:00.000Z',
         ticketPrice: 3000,
+        currency: 'INR',
       });
     });
   });
@@ -205,7 +208,7 @@ describe('My Bookings & Cancellation API (/api/bookings)', () => {
         .set('Authorization', `Bearer ${user1Token}`);
 
       expect(secondCancelRes.status).toBe(409);
-      expect(secondCancelRes.body.error.code).toBe('CONFLICT');
+      expect(secondCancelRes.body.error.code).toBe('BOOKING_ALREADY_CANCELLED');
 
       const evtAfterSecond = await testPrisma.event.findUniqueOrThrow({
         where: { id: futureEventId },

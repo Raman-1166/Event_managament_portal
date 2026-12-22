@@ -8,6 +8,8 @@ function createMockUserRepo(): UserRepository {
     findByEmail: vi.fn(),
     findById: vi.fn(),
     create: vi.fn(),
+    list: vi.fn(),
+    changeRole: vi.fn(),
   };
 }
 

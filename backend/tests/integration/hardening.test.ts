@@ -78,6 +78,7 @@ describe('Backend Hardening & OpenAPI Docs', () => {
         dateTime: new Date('2027-05-01T10:00:00.000Z'),
         ticketPrice: 1000,
         seatsAvailable: 50,
+        totalSeats: 50,
       },
     });
 

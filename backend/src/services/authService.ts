@@ -1,7 +1,9 @@
 import bcrypt from 'bcrypt';
 import jwt, { type SignOptions } from 'jsonwebtoken';
-import { ConflictError, UnauthorizedError } from '../errors/AppError';
+import { randomUUID } from 'node:crypto';
+import { ConflictError } from '../errors/AppError';
 import type { UserRecord, UserRepository } from '../repositories/userRepository';
+import { CredentialVerifier } from './credentialVerifier';
 
 export interface AuthServiceConfig {
   jwtSecret: string;
@@ -51,19 +53,24 @@ function toSafeUser(user: UserRecord): SafeUser {
 
 export class AuthService {
   private readonly saltRounds: number;
+  private readonly credentials: CredentialVerifier;
 
   constructor(
     private readonly userRepo: UserRepository,
     private readonly config: AuthServiceConfig,
   ) {
     this.saltRounds = config.saltRounds ?? DEFAULT_SALT_ROUNDS;
+    this.credentials = new CredentialVerifier({
+      hash: (plain) => bcrypt.hash(plain, this.saltRounds),
+      compare: (plain, hash) => bcrypt.compare(plain, hash),
+    });
   }
 
   async register(input: RegisterInput): Promise<AuthResult> {
     const email = normalizeEmail(input.email);
     const existing = await this.userRepo.findByEmail(email);
     if (existing) {
-      throw new ConflictError('An account with this email already exists');
+      throw new ConflictError('An account with this email already exists', 'EMAIL_TAKEN');
     }
 
     const passwordHash = await bcrypt.hash(input.password, this.saltRounds);
@@ -81,16 +88,8 @@ export class AuthService {
   async login(input: LoginInput): Promise<AuthResult> {
     const email = normalizeEmail(input.email);
     const user = await this.userRepo.findByEmail(email);
-    if (!user) {
-      throw new UnauthorizedError('Invalid email or password');
-    }
-
-    const matches = await bcrypt.compare(input.password, user.passwordHash);
-    if (!matches) {
-      throw new UnauthorizedError('Invalid email or password');
-    }
-
-    return this.buildAuthResult(user);
+    const verified = await this.credentials.verify(user, input.password);
+    return this.buildAuthResult(verified);
   }
 
   private buildAuthResult(user: UserRecord): AuthResult {
@@ -103,6 +102,7 @@ export class AuthService {
   private signToken(user: UserRecord): string {
     return jwt.sign({ sub: user.id, email: user.email, role: user.role }, this.config.jwtSecret, {
       expiresIn: this.config.jwtExpiresIn,
+      jwtid: randomUUID(),
     } as SignOptions);
   }
 }

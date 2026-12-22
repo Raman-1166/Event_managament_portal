@@ -15,6 +15,7 @@ import {
 function createMockBookingRepo(): BookingRepository {
   return {
     bookTicketsAtomically: vi.fn(),
+    bookTicketsIdempotent: vi.fn(),
     findByUserId: vi.fn(),
     cancelBookingAtomically: vi.fn(),
   };
@@ -101,6 +102,9 @@ describe('BookingService', () => {
             category: 'concert',
             dateTime: new Date('2027-01-10T18:00:00.000Z'),
             ticketPrice: 2000,
+            currency: 'INR',
+            imageUrl: null,
+            status: 'PUBLISHED',
           },
         },
       ];
@@ -109,7 +113,12 @@ describe('BookingService', () => {
       const result = await bookingService.getUserBookings('user-1');
 
       expect(bookingRepo.findByUserId).toHaveBeenCalledWith('user-1');
-      expect(result).toEqual(bookings);
+      expect(result).toEqual([
+        {
+          ...bookings[0],
+          cancellableUntil: new Date('2027-01-09T18:00:00.000Z'),
+        },
+      ]);
     });
   });
 
@@ -132,6 +141,9 @@ describe('BookingService', () => {
           category: 'concert',
           dateTime: new Date('2027-01-10T18:00:00.000Z'),
           ticketPrice: 2000,
+          currency: 'INR',
+          imageUrl: null,
+          status: 'PUBLISHED',
         },
       };
       vi.mocked(bookingRepo.cancelBookingAtomically).mockResolvedValue(cancelled);
@@ -142,6 +154,7 @@ describe('BookingService', () => {
         userId: 'user-1',
         bookingId: 'bk-1',
         now: fixedNow,
+        cutoffMs: 86_400_000,
       });
       expect(result).toEqual(cancelled);
     });

@@ -11,8 +11,10 @@ function createMockEventRepo(): EventRepository {
     findUpcoming: vi.fn(),
     search: vi.fn(),
     update: vi.fn(),
+    updateStatus: vi.fn(),
     addSeats: vi.fn(),
     delete: vi.fn(),
+    changeOwner: vi.fn(),
     hasBookings: vi.fn(),
   };
 }
@@ -27,7 +29,14 @@ function makeEventRecord(overrides: Partial<EventRecord> = {}): EventRecord {
     category: 'conference',
     dateTime: new Date('2027-02-15T18:00:00.000Z'),
     ticketPrice: 2500,
+    currency: 'INR',
     seatsAvailable: 100,
+    totalSeats: 100,
+    description: null,
+    imageUrl: null,
+    status: 'PUBLISHED',
+    ownerId: null,
+    version: 1,
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -85,8 +94,8 @@ describe('EventService (CRUD)', () => {
   });
 
   describe('updateEvent', () => {
-    it('throws NotFoundError when event does not exist', async () => {
-      vi.mocked(eventRepo.findById).mockResolvedValue(null);
+    it('propagates NotFoundError when event does not exist', async () => {
+      vi.mocked(eventRepo.update).mockRejectedValue(new NotFoundError('Event not found'));
 
       await expect(
         eventService.updateEvent('missing-id', { name: 'Updated' }),
@@ -94,10 +103,7 @@ describe('EventService (CRUD)', () => {
     });
 
     it('allows updating an event while keeping its own code', async () => {
-      const existing = makeEventRecord({ id: 'evt-1', code: 'CONF-2027' });
       const updated = makeEventRecord({ id: 'evt-1', code: 'CONF-2027', name: 'Updated Summit' });
-      vi.mocked(eventRepo.findById).mockResolvedValue(existing);
-      vi.mocked(eventRepo.findByCode).mockResolvedValue(existing);
       vi.mocked(eventRepo.update).mockResolvedValue(updated);
 
       const result = await eventService.updateEvent('evt-1', {
@@ -106,29 +112,25 @@ describe('EventService (CRUD)', () => {
       });
 
       expect(result.name).toBe('Updated Summit');
-      expect(eventRepo.update).toHaveBeenCalledWith('evt-1', {
-        code: 'CONF-2027',
-        name: 'Updated Summit',
-      });
+      expect(eventRepo.update).toHaveBeenCalledWith(
+        'evt-1',
+        { code: 'CONF-2027', name: 'Updated Summit' },
+        { guard: expect.any(Function) },
+      );
     });
 
-    it('throws ConflictError when updating code to one used by another event', async () => {
-      const existing = makeEventRecord({ id: 'evt-1', code: 'CONF-2027' });
-      const other = makeEventRecord({ id: 'evt-2', code: 'ROCK-2027' });
-      vi.mocked(eventRepo.findById).mockResolvedValue(existing);
-      vi.mocked(eventRepo.findByCode).mockResolvedValue(other);
+    it('propagates ConflictError when updating code to one used by another event', async () => {
+      vi.mocked(eventRepo.update).mockRejectedValue(
+        new ConflictError('Event code already exists', 'EVENT_CODE_TAKEN'),
+      );
 
       await expect(eventService.updateEvent('evt-1', { code: 'ROCK-2027' })).rejects.toBeInstanceOf(
         ConflictError,
       );
-      expect(eventRepo.update).not.toHaveBeenCalled();
     });
 
     it('updates an event when changing to an unused code', async () => {
-      const existing = makeEventRecord({ id: 'evt-1', code: 'CONF-2027' });
       const updated = makeEventRecord({ id: 'evt-1', code: 'CONF-NEW' });
-      vi.mocked(eventRepo.findById).mockResolvedValue(existing);
-      vi.mocked(eventRepo.findByCode).mockResolvedValue(null);
       vi.mocked(eventRepo.update).mockResolvedValue(updated);
 
       const result = await eventService.updateEvent('evt-1', { code: 'CONF-NEW' });
@@ -138,46 +140,49 @@ describe('EventService (CRUD)', () => {
   });
 
   describe('deleteEvent', () => {
-    it('throws NotFoundError when event does not exist', async () => {
-      vi.mocked(eventRepo.findById).mockResolvedValue(null);
+    it('propagates NotFoundError when event does not exist', async () => {
+      vi.mocked(eventRepo.delete).mockRejectedValue(new NotFoundError('Event not found'));
 
       await expect(eventService.deleteEvent('missing-id')).rejects.toBeInstanceOf(NotFoundError);
     });
 
-    it('throws ConflictError when bookings exist for the event', async () => {
-      vi.mocked(eventRepo.findById).mockResolvedValue(makeEventRecord({ id: 'evt-1' }));
-      vi.mocked(eventRepo.hasBookings).mockResolvedValue(true);
+    it('propagates ConflictError when bookings exist for the event', async () => {
+      vi.mocked(eventRepo.delete).mockRejectedValue(
+        new ConflictError('Cannot delete an event that has existing bookings', 'EVENT_HAS_BOOKINGS'),
+      );
 
       await expect(eventService.deleteEvent('evt-1')).rejects.toBeInstanceOf(ConflictError);
-      expect(eventRepo.delete).not.toHaveBeenCalled();
     });
 
-    it('deletes event when it exists and has no bookings', async () => {
-      vi.mocked(eventRepo.findById).mockResolvedValue(makeEventRecord({ id: 'evt-1' }));
-      vi.mocked(eventRepo.hasBookings).mockResolvedValue(false);
+    it('deletes event via repository with guard', async () => {
       vi.mocked(eventRepo.delete).mockResolvedValue(undefined);
 
       await eventService.deleteEvent('evt-1');
 
-      expect(eventRepo.delete).toHaveBeenCalledWith('evt-1');
+      expect(eventRepo.delete).toHaveBeenCalledWith('evt-1', { guard: expect.any(Function) });
     });
   });
 
   describe('listUpcomingEvents', () => {
-    it('queries repository using injected clock.now()', async () => {
-      const upcoming = [makeEventRecord({ id: 'evt-upcoming' })];
+    it('queries repository using injected clock.now() and page request', async () => {
+      const upcoming = { items: [makeEventRecord({ id: 'evt-upcoming' })], total: 1 };
       vi.mocked(eventRepo.findUpcoming).mockResolvedValue(upcoming);
 
-      const result = await eventService.listUpcomingEvents();
+      const page = { page: 1, pageSize: 20 };
+      const result = await eventService.listUpcomingEvents(page);
 
-      expect(eventRepo.findUpcoming).toHaveBeenCalledWith(new Date('2026-12-11T12:00:00.000Z'));
+      expect(eventRepo.findUpcoming).toHaveBeenCalledWith(
+        new Date('2026-12-11T12:00:00.000Z'),
+        page,
+        {},
+      );
       expect(result).toEqual(upcoming);
     });
   });
 
   describe('searchEvents', () => {
-    it('forwards search filters to repository', async () => {
-      const matched = [makeEventRecord({ id: 'evt-match' })];
+    it('forwards search filters and page request to repository', async () => {
+      const matched = { items: [makeEventRecord({ id: 'evt-match' })], total: 1 };
       vi.mocked(eventRepo.search).mockResolvedValue(matched);
 
       const filters = {
@@ -186,30 +191,31 @@ describe('EventService (CRUD)', () => {
         minPrice: 1000,
         maxPrice: 5000,
       };
-      const result = await eventService.searchEvents(filters);
+      const page = { page: 1, pageSize: 20 };
+      const result = await eventService.searchEvents(filters, page);
 
-      expect(eventRepo.search).toHaveBeenCalledWith(filters);
+      expect(eventRepo.search).toHaveBeenCalledWith(filters, page, {});
       expect(result).toEqual(matched);
     });
   });
 
   describe('addSeats', () => {
     it('increments seats for an existing event', async () => {
-      const updated = makeEventRecord({ id: 'evt-1', seatsAvailable: 125 });
-      vi.mocked(eventRepo.findById).mockResolvedValue(makeEventRecord({ id: 'evt-1' }));
+      const updated = makeEventRecord({ id: 'evt-1', seatsAvailable: 125, totalSeats: 125 });
       vi.mocked(eventRepo.addSeats).mockResolvedValue(updated);
 
       const result = await eventService.addSeats('evt-1', 25);
 
-      expect(eventRepo.addSeats).toHaveBeenCalledWith('evt-1', 25);
+      expect(eventRepo.addSeats).toHaveBeenCalledWith('evt-1', 25, {
+        guard: expect.any(Function),
+      });
       expect(result.seatsAvailable).toBe(125);
     });
 
-    it('throws NotFoundError when event does not exist', async () => {
-      vi.mocked(eventRepo.findById).mockResolvedValue(null);
+    it('propagates NotFoundError when event does not exist', async () => {
+      vi.mocked(eventRepo.addSeats).mockRejectedValue(new NotFoundError('Event not found'));
 
       await expect(eventService.addSeats('missing', 10)).rejects.toBeInstanceOf(NotFoundError);
-      expect(eventRepo.addSeats).not.toHaveBeenCalled();
     });
   });
 });

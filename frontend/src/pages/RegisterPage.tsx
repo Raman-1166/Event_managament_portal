@@ -1,159 +1,158 @@
-import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Lock, Mail, Ticket, User as UserIcon } from 'lucide-react';
-import { getApiErrorMessage } from '../api/client';
-import { useAuth } from '../context/useAuth';
-import { useToast } from '../context/useToast';
+import { useRef, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { toApiError } from '../api/errors';
+import { useAuth } from '../auth/useAuth';
+import { AuthLayout } from '../components/AuthLayout';
+import { PageHeading } from '../components/PageHeading';
+import { PasswordField } from '../components/PasswordField';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Spinner } from '../components/ui/Spinner';
+import { TextField } from '../components/ui/TextField';
+import { usePageTitle } from '../lib/usePageTitle';
+import { validateEmail, validateName, validateNewPassword } from '../lib/validation';
+
+type Field = 'name' | 'email' | 'password';
+type Errors = Partial<Record<Field, string>>;
 
 export function RegisterPage() {
+  usePageTitle('Create account');
   const { register } = useAuth();
-  const { showToast } = useToast();
-  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = params.get('next');
+  const loginHref = next ? `/login?next=${encodeURIComponent(next)}` : '/login';
 
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [values, setValues] = useState<Record<Field, string>>({
+    name: '',
+    email: '',
+    password: '',
+  });
+  const [errors, setErrors] = useState<Errors>({});
+  const [emailTaken, setEmailTaken] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
+  const update = (field: Field) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setValues((v) => ({ ...v, [field]: e.target.value }));
 
-    if (!name.trim()) {
-      setError('Full name is required');
-      return;
-    }
-    if (!email.trim()) {
-      setError('Email address is required');
-      return;
-    }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const user = await register({ name: name.trim(), email: email.trim(), password });
-      showToast(`Account created! Welcome, ${user.name}.`, 'success');
-      navigate('/events');
-    } catch (err) {
-      setError(getApiErrorMessage(err, 'Unable to create account'));
-    } finally {
-      setSubmitting(false);
-    }
+  const focusFirst = (found: Errors) => {
+    const fields = { name: nameRef, email: emailRef, password: passwordRef };
+    const first = (['name', 'email', 'password'] as const).find((field) => found[field]);
+    if (first) fields[first].current?.focus();
   };
 
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (pending) return;
+    const found: Errors = {
+      name: validateName(values.name),
+      email: validateEmail(values.email),
+      password: validateNewPassword(values.password),
+    };
+    setErrors(found);
+    setFormError(null);
+    setEmailTaken(false);
+    if (found.name || found.email || found.password) return focusFirst(found);
+
+    setPending(true);
+    try {
+      await register({
+        name: values.name.trim(),
+        email: values.email.trim(),
+        password: values.password,
+      });
+    } catch (err) {
+      const apiError = toApiError(err);
+      const fields = apiError.fieldErrors();
+      if (apiError.status === 409) {
+        setErrors({ email: apiError.message });
+        setEmailTaken(true);
+        emailRef.current?.focus();
+      } else if (fields.name || fields.email || fields.password) {
+        const serverErrors = { name: fields.name, email: fields.email, password: fields.password };
+        setErrors(serverErrors);
+        focusFirst(serverErrors);
+      } else {
+        setFormError(apiError.message);
+      }
+      setPending(false);
+    }
+  }
+
   return (
-    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl">
-        <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/25">
-            <Ticket className="h-6 w-6 text-white" aria-hidden="true" />
-          </div>
-          <h1 className="text-2xl font-bold text-white">Create your account</h1>
-          <p className="mt-1 text-sm text-slate-400">Join EventPass to book upcoming events</p>
+    <AuthLayout>
+      <PageHeading>Create your account</PageHeading>
+      <p className="mt-2 text-muted">It takes less than a minute. No card needed.</p>
+
+      <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+        {formError ? <Alert tone="error">{formError}</Alert> : null}
+        <TextField
+          ref={nameRef}
+          label="Full name"
+          name="name"
+          autoComplete="name"
+          maxLength={100}
+          value={values.name}
+          onChange={update('name')}
+          error={errors.name}
+        />
+        <div>
+          <TextField
+            ref={emailRef}
+            label="Email"
+            type="email"
+            name="email"
+            autoComplete="email"
+            inputMode="email"
+            value={values.email}
+            onChange={update('email')}
+            error={errors.email}
+          />
+          {emailTaken ? (
+            <p className="mt-1.5 text-sm">
+              <Link
+                to={loginHref}
+                className="font-semibold text-accent-ink underline underline-offset-4"
+              >
+                Log in instead
+              </Link>
+            </p>
+          ) : null}
         </div>
+        <PasswordField
+          ref={passwordRef}
+          label="Password"
+          name="password"
+          autoComplete="new-password"
+          hint="At least 8 characters."
+          value={values.password}
+          onChange={update('password')}
+          error={errors.password}
+        />
+        <Button type="submit" className="w-full" disabled={pending}>
+          {pending ? (
+            <>
+              <Spinner />
+              Creating account…
+            </>
+          ) : (
+            'Create account'
+          )}
+        </Button>
+      </form>
 
-        {error && (
-          <div
-            role="alert"
-            className="mb-5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200"
-          >
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-          <div>
-            <label
-              htmlFor="register-name"
-              className="mb-1.5 block text-sm font-medium text-slate-300"
-            >
-              Full name
-            </label>
-            <div className="relative">
-              <UserIcon
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                aria-hidden="true"
-              />
-              <input
-                id="register-name"
-                type="text"
-                autoComplete="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Alex Morgan"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="register-email"
-              className="mb-1.5 block text-sm font-medium text-slate-300"
-            >
-              Email address
-            </label>
-            <div className="relative">
-              <Mail
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                aria-hidden="true"
-              />
-              <input
-                id="register-email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="register-password"
-              className="mb-1.5 block text-sm font-medium text-slate-300"
-            >
-              Password
-            </label>
-            <div className="relative">
-              <Lock
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                aria-hidden="true"
-              />
-              <input
-                id="register-password"
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 6 characters"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {submitting ? 'Creating account...' : 'Create account'}
-          </button>
-        </form>
-
-        <p className="mt-6 text-center text-sm text-slate-400">
-          Already have an account?{' '}
-          <Link to="/login" className="font-medium text-indigo-400 hover:text-indigo-300">
-            Sign in
-          </Link>
-        </p>
-      </div>
-    </div>
+      <p className="mt-6 text-center text-sm text-muted">
+        Already have an account?{' '}
+        <Link
+          to={loginHref}
+          className="font-semibold text-accent-ink underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
+        >
+          Log in
+        </Link>
+      </p>
+    </AuthLayout>
   );
 }

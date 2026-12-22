@@ -27,6 +27,7 @@ describe('Events List & Search API (/api/events)', () => {
           dateTime: new Date('2026-12-10T18:00:00.000Z'),
           ticketPrice: 1500,
           seatsAvailable: 50,
+          totalSeats: 50,
         },
         {
           code: 'NOW-01',
@@ -36,6 +37,7 @@ describe('Events List & Search API (/api/events)', () => {
           dateTime: new Date('2026-12-15T12:00:00.000Z'),
           ticketPrice: 2000,
           seatsAvailable: 30,
+          totalSeats: 30,
         },
         {
           code: 'FUT-02',
@@ -45,6 +47,7 @@ describe('Events List & Search API (/api/events)', () => {
           dateTime: new Date('2027-03-10T09:00:00.000Z'),
           ticketPrice: 5000,
           seatsAvailable: 120,
+          totalSeats: 120,
         },
         {
           code: 'FUT-01',
@@ -54,6 +57,7 @@ describe('Events List & Search API (/api/events)', () => {
           dateTime: new Date('2027-01-20T20:00:00.000Z'),
           ticketPrice: 3000,
           seatsAvailable: 80,
+          totalSeats: 80,
         },
         {
           code: 'FUT-03',
@@ -63,6 +67,7 @@ describe('Events List & Search API (/api/events)', () => {
           dateTime: new Date('2027-04-05T17:00:00.000Z'),
           ticketPrice: 7500,
           seatsAvailable: 200,
+          totalSeats: 200,
         },
       ],
     });

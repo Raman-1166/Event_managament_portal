@@ -1,88 +1,75 @@
-import { Calendar, MapPin, Ticket, Users } from 'lucide-react';
-import type { EventItem } from '../types/api';
-import { formatCurrency, formatDateTime, isEventStarted } from '../utils/format';
-import { CategoryBadge } from './CategoryBadge';
+import { useId } from 'react';
+import { Link } from 'react-router';
+import type { EventDto } from '../api/types';
+import { categoryLabel, formatEventDateTime, formatMoney } from '../lib/format';
+import { EventPoster } from './EventPoster';
+import { Icon } from './Icon';
+import { SeatsBadge } from './SeatsBadge';
 
-interface EventCardProps {
-  event: EventItem;
-  onBook: (event: EventItem) => void;
-  now?: Date;
-}
-
-export function EventCard({ event, onBook, now }: EventCardProps) {
-  const started = isEventStarted(event.dateTime, now);
-  const soldOut = event.seatsAvailable <= 0;
-  const isDisabled = started || soldOut;
-  const disabledReason = started ? 'Started' : soldOut ? 'Sold out' : null;
-
+/** One event in the grid. The title link covers the whole card ("stretched link"). */
+export function EventCard({ event, linkState }: { event: EventDto; linkState?: unknown }) {
+  const titleId = useId();
   return (
-    <article className="group flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-5 shadow-lg transition hover:border-slate-700 hover:bg-slate-900">
-      <div>
-        <div className="flex items-start justify-between gap-2">
-          <CategoryBadge category={event.category} />
-          <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-400">
-            {event.code}
-          </span>
-        </div>
-
-        <h2 className="mt-3 text-lg font-semibold text-white group-hover:text-indigo-300 transition">
-          {event.name}
-        </h2>
-
-        <dl className="mt-4 space-y-2 text-sm text-slate-300">
-          <div className="flex items-center gap-2">
-            <MapPin className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-            <dd className="truncate">{event.venue}</dd>
-          </div>
-          <div className="flex items-center gap-2">
-            <Calendar className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-            <dd>{formatDateTime(event.dateTime)}</dd>
-          </div>
-          <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-            <dd>
-              <span
-                className={
-                  soldOut
-                    ? 'font-medium text-rose-400'
-                    : event.seatsAvailable <= 10
-                      ? 'font-medium text-amber-300'
-                      : 'text-slate-300'
-                }
-              >
-                {event.seatsAvailable} {event.seatsAvailable === 1 ? 'seat' : 'seats'} left
-              </span>
-            </dd>
-          </div>
-        </dl>
+    <article
+      aria-labelledby={titleId}
+      className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card transition duration-200 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus hover:-translate-y-0.5 hover:shadow-card-hover motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+    >
+      <div className="aspect-[16/10] overflow-hidden bg-sunken">
+        <EventPoster
+          event={event}
+          className="transition duration-500 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+        />
       </div>
-
-      <div className="mt-5 flex items-center justify-between border-t border-slate-800 pt-4">
-        <div>
-          <p className="text-xs uppercase tracking-wider text-slate-400">Price</p>
-          <p className="text-xl font-bold text-white">{formatCurrency(event.ticketPrice)}</p>
-        </div>
-
-        <div className="flex flex-col items-end gap-1">
-          <button
-            type="button"
-            disabled={isDisabled}
-            onClick={() => onBook(event)}
-            aria-label={
-              disabledReason ? `Book ${event.name} (${disabledReason})` : `Book ${event.name}`
-            }
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400"
+      <div className="flex flex-1 flex-col gap-3 p-5">
+        <p className="text-xs font-semibold tracking-[0.14em] text-accent-ink uppercase">
+          {categoryLabel(event.category)}
+        </p>
+        <h2 id={titleId} className="font-display text-[1.3rem] leading-snug font-semibold text-ink">
+          <Link
+            to={`/events/${event.id}`}
+            state={linkState}
+            className="after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
           >
-            <Ticket className="h-4 w-4" aria-hidden="true" />
-            {disabledReason ?? 'Book'}
-          </button>
-          {disabledReason && (
-            <span className="text-xs font-medium text-rose-400" data-testid="book-disabled-reason">
-              {disabledReason}
+            {event.name}
+          </Link>
+        </h2>
+        <ul className="space-y-1.5 text-sm text-muted">
+          <li className="flex items-start gap-2">
+            <Icon name="calendar" className="mt-0.5 size-4 shrink-0" />
+            <span>{formatEventDateTime(event.dateTime)}</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <Icon name="mapPin" className="mt-0.5 size-4 shrink-0" />
+            <span className="line-clamp-2">{event.venue}</span>
+          </li>
+        </ul>
+        <div className="mt-auto flex items-end justify-between gap-3 border-t border-line pt-4">
+          <p className="leading-none">
+            <span className="font-display text-[1.6rem] font-semibold text-ink">
+              {formatMoney(event.ticketPrice, event.currency)}
             </span>
-          )}
+            {event.ticketPrice > 0 ? (
+              <span className="ml-1.5 text-xs text-muted">per ticket</span>
+            ) : null}
+          </p>
+          <SeatsBadge seatsAvailable={event.seatsAvailable} totalSeats={event.totalSeats} />
         </div>
       </div>
     </article>
+  );
+}
+
+export function EventCardSkeleton() {
+  return (
+    <div aria-hidden="true" className="overflow-hidden rounded-card border border-line bg-surface">
+      <div className="aspect-[16/10] bg-sunken motion-safe:animate-pulse" />
+      <div className="space-y-3 p-5">
+        <div className="h-3 w-20 rounded bg-sunken motion-safe:animate-pulse" />
+        <div className="h-6 w-4/5 rounded bg-sunken motion-safe:animate-pulse" />
+        <div className="h-4 w-3/5 rounded bg-sunken motion-safe:animate-pulse" />
+        <div className="h-4 w-2/3 rounded bg-sunken motion-safe:animate-pulse" />
+        <div className="h-8 w-full rounded bg-sunken motion-safe:animate-pulse" />
+      </div>
+    </div>
   );
 }
